@@ -12,6 +12,7 @@ var builder = WebApplication.CreateBuilder(args);
 // Bind settings
 builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection("Jwt"));
 builder.Services.Configure<ActivitySettings>(builder.Configuration.GetSection("Activity"));
+builder.Services.Configure<TerritorySettings>(builder.Configuration.GetSection("Territory"));
 
 // Application + Infrastructure services
 builder.Services.AddInfrastructure(builder.Configuration);

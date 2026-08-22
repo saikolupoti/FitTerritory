@@ -11,6 +11,8 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<User> Users => Set<User>();
     public DbSet<Activity> Activities => Set<Activity>();
     public DbSet<ActivityPoint> ActivityPoints => Set<ActivityPoint>();
+    public DbSet<Territory> Territories => Set<Territory>();
+    public DbSet<Capture> Captures => Set<Capture>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -44,6 +46,34 @@ public class AppDbContext : DbContext, IAppDbContext
             e.HasOne(p => p.Activity)
                 .WithMany(a => a.Points)
                 .HasForeignKey(p => p.ActivityId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<Territory>(e =>
+        {
+            e.HasKey(t => t.Id);
+            e.HasIndex(t => t.OwnerUserId);
+            e.Property(t => t.Name).HasMaxLength(120).IsRequired();
+            e.Property(t => t.DistanceBand).HasMaxLength(20);
+            // PostGIS polygon with a GiST spatial index for fast overlap/nearby queries.
+            e.Property(t => t.Polygon).HasColumnType("geometry(Polygon,4326)");
+            e.HasIndex(t => t.Polygon).HasMethod("gist");
+            // Optimistic concurrency for safe captures (Phase 3).
+            e.Property(t => t.Version).IsConcurrencyToken();
+            e.HasOne(t => t.Owner)
+                .WithMany()
+                .HasForeignKey(t => t.OwnerUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<Capture>(e =>
+        {
+            e.HasKey(c => c.Id);
+            e.HasIndex(c => c.TerritoryId);
+            e.Property(c => c.Action).HasMaxLength(20);
+            e.HasOne(c => c.Territory)
+                .WithMany(t => t.Captures)
+                .HasForeignKey(c => c.TerritoryId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

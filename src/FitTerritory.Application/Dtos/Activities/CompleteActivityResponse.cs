@@ -1,3 +1,5 @@
+using FitTerritory.Application.Dtos.Territories;
+
 namespace FitTerritory.Application.Dtos.Activities;
 
 public record CompleteActivityResponse(
@@ -6,4 +8,5 @@ public record CompleteActivityResponse(
     int DurationSeconds,
     bool IsClosedRoute,
     int PointsEarned,
-    string Status);
+    string Status,
+    TerritoryResult? Territory = null);

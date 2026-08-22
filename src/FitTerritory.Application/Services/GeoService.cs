@@ -46,4 +46,91 @@ public class GeoService : IGeoService
     }
 
     private static double ToRadians(double degrees) => degrees * Math.PI / 180.0;
+
+    public Polygon? BuildTerritoryPolygon(IReadOnlyList<ActivityPoint> points)
+    {
+        if (points.Count < 3) return null;
+
+        // Build the coordinate ring (X = longitude, Y = latitude).
+        var coords = points
+            .Select(p => new Coordinate(p.Longitude, p.Latitude))
+            .ToList();
+
+        // Ensure the ring is closed (first == last).
+        if (!coords[0].Equals2D(coords[^1]))
+            coords.Add(new Coordinate(coords[0].X, coords[0].Y));
+
+        // Need at least 4 coordinates (3 distinct + closing point) for a ring.
+        if (coords.Count < 4) return null;
+
+        try
+        {
+            var ring = _factory.CreateLinearRing(coords.ToArray());
+            var polygon = _factory.CreatePolygon(ring);
+
+            if (polygon.IsValid)
+                return Normalize(polygon);
+
+            // Self-intersecting loop (figure-8, GPS jitter): Buffer(0) repairs it.
+            var repaired = polygon.Buffer(0);
+            return ExtractLargestPolygon(repaired);
+        }
+        catch
+        {
+            // Fallback: buffer the path into a thin corridor (~15m) and use its outline.
+            var line = BuildLineString(points);
+            if (line == null) return null;
+            var buffered = line.Buffer(0.00013); // ~15m in degrees
+            return ExtractLargestPolygon(buffered);
+        }
+    }
+
+    // Approximate polygon area in square meters using a local equirectangular
+    // projection centered on the polygon's centroid (accurate for small areas).
+    public double PolygonAreaSqMeters(Polygon polygon)
+    {
+        var centroid = polygon.Centroid;
+        double lat0 = ToRadians(centroid.Y);
+        double lon0 = ToRadians(centroid.X);
+        const double R = 6371000;
+
+        var ring = polygon.ExteriorRing.Coordinates;
+        var projected = new Coordinate[ring.Length];
+        for (int i = 0; i < ring.Length; i++)
+        {
+            double lat = ToRadians(ring[i].Y);
+            double lon = ToRadians(ring[i].X);
+            double x = R * (lon - lon0) * Math.Cos(lat0);
+            double y = R * (lat - lat0);
+            projected[i] = new Coordinate(x, y);
+        }
+
+        // Shoelace formula.
+        double area = 0;
+        for (int i = 0; i < projected.Length - 1; i++)
+            area += projected[i].X * projected[i + 1].Y - projected[i + 1].X * projected[i].Y;
+
+        return Math.Abs(area) / 2.0;
+    }
+
+    private Polygon? ExtractLargestPolygon(Geometry geometry)
+    {
+        return geometry switch
+        {
+            Polygon p when !p.IsEmpty => Normalize(p),
+            MultiPolygon mp when mp.NumGeometries > 0 =>
+                Normalize((Polygon)Enumerable.Range(0, mp.NumGeometries)
+                    .Select(i => mp.GetGeometryN(i))
+                    .OrderByDescending(g => g.Area)
+                    .First()),
+            _ => null
+        };
+    }
+
+    private Polygon Normalize(Polygon polygon)
+    {
+        polygon.SRID = 4326;
+        return polygon;
+    }
 }
+

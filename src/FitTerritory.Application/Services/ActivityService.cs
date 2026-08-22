@@ -1,5 +1,6 @@
 using FitTerritory.Application.Common;
 using FitTerritory.Application.Dtos.Activities;
+using FitTerritory.Application.Dtos.Territories;
 using FitTerritory.Application.Interfaces;
 using FitTerritory.Domain.Entities;
 using FitTerritory.Domain.Enums;
@@ -12,12 +13,18 @@ public class ActivityService : IActivityService
 {
     private readonly IAppDbContext _db;
     private readonly IGeoService _geo;
+    private readonly ITerritoryService _territories;
     private readonly ActivitySettings _cfg;
 
-    public ActivityService(IAppDbContext db, IGeoService geo, IOptions<ActivitySettings> cfg)
+    public ActivityService(
+        IAppDbContext db,
+        IGeoService geo,
+        ITerritoryService territories,
+        IOptions<ActivitySettings> cfg)
     {
         _db = db;
         _geo = geo;
+        _territories = territories;
         _cfg = cfg.Value;
     }
 
@@ -90,6 +97,15 @@ public class ActivityService : IActivityService
         if (activity.IsClosedRoute)
             earned += _cfg.ClosedRouteBonus;
 
+        // Phase 2: a valid loop creates a territory (base) owned by the runner.
+        TerritoryResult? territory = null;
+        if (activity.IsClosedRoute)
+        {
+            territory = await _territories.ProcessLoopAsync(activity, points);
+            if (territory != null)
+                earned += territory.BonusPoints;
+        }
+
         var user = await _db.Users.FindAsync(userId);
         if (user != null)
         {
@@ -100,7 +116,7 @@ public class ActivityService : IActivityService
         activity.Status = ActivityStatus.Completed;
         await _db.SaveChangesAsync();
 
-        return Build(activity, earned);
+        return Build(activity, earned, territory);
     }
 
     // Prefer the span of recorded GPS timestamps; fall back to server times.
@@ -147,6 +163,6 @@ public class ActivityService : IActivityService
         _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
     };
 
-    private static CompleteActivityResponse Build(Activity a, int earned) =>
-        new(a.Id, a.DistanceMeters, a.DurationSeconds, a.IsClosedRoute, earned, a.Status.ToString());
+    private static CompleteActivityResponse Build(Activity a, int earned, TerritoryResult? territory = null) =>
+        new(a.Id, a.DistanceMeters, a.DurationSeconds, a.IsClosedRoute, earned, a.Status.ToString(), territory);
 }

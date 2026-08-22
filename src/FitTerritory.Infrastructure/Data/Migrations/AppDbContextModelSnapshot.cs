@@ -107,6 +107,101 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                     b.ToTable("ActivityPoints");
                 });
 
+            modelBuilder.Entity("FitTerritory.Domain.Entities.Capture", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("ActivityId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CapturedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("NewOwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("OverlapPercentage")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid?>("PreviousOwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TerritoryId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TerritoryId");
+
+                    b.ToTable("Captures");
+                });
+
+            modelBuilder.Entity("FitTerritory.Domain.Entities.Territory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("AreaSqM")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("CaptureCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CapturedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("City")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("CooldownUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DistanceBand")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("EnergyPoints")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid>("OwnerUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Polygon>("Polygon")
+                        .IsRequired()
+                        .HasColumnType("geometry(Polygon,4326)");
+
+                    b.Property<Guid>("SourceActivityId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerUserId");
+
+                    b.HasIndex("Polygon");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Polygon"), "gist");
+
+                    b.ToTable("Territories");
+                });
+
             modelBuilder.Entity("FitTerritory.Domain.Entities.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -178,9 +273,36 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                     b.Navigation("Activity");
                 });
 
+            modelBuilder.Entity("FitTerritory.Domain.Entities.Capture", b =>
+                {
+                    b.HasOne("FitTerritory.Domain.Entities.Territory", "Territory")
+                        .WithMany("Captures")
+                        .HasForeignKey("TerritoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Territory");
+                });
+
+            modelBuilder.Entity("FitTerritory.Domain.Entities.Territory", b =>
+                {
+                    b.HasOne("FitTerritory.Domain.Entities.User", "Owner")
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Owner");
+                });
+
             modelBuilder.Entity("FitTerritory.Domain.Entities.Activity", b =>
                 {
                     b.Navigation("Points");
+                });
+
+            modelBuilder.Entity("FitTerritory.Domain.Entities.Territory", b =>
+                {
+                    b.Navigation("Captures");
                 });
 
             modelBuilder.Entity("FitTerritory.Domain.Entities.User", b =>
