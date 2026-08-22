@@ -1,0 +1,32 @@
+using FitTerritory.Application.Dtos.Auth;
+using FitTerritory.Application.Interfaces;
+using FitTerritory.Api.Extensions;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace FitTerritory.Api.Controllers;
+
+[ApiController]
+[Route("api/auth")]
+public class AuthController : ControllerBase
+{
+    private readonly IAuthService _auth;
+
+    public AuthController(IAuthService auth) => _auth = auth;
+
+    [HttpPost("register")]
+    public async Task<IActionResult> Register(RegisterRequest request)
+        => Ok(await _auth.RegisterAsync(request));
+
+    [HttpPost("login")]
+    public async Task<IActionResult> Login(LoginRequest request)
+        => Ok(await _auth.LoginAsync(request));
+
+    [Authorize]
+    [HttpPut("device-token")]
+    public async Task<IActionResult> DeviceToken(DeviceTokenRequest request)
+    {
+        await _auth.UpdateDeviceTokenAsync(User.GetUserId(), request.DeviceToken);
+        return NoContent();
+    }
+}

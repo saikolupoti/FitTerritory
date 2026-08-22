@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FitTerritory.Api/FitTerritory.Api.csproj" />
+    <Project Path="src/FitTerritory.Application/FitTerritory.Application.csproj" />
+    <Project Path="src/FitTerritory.Domain/FitTerritory.Domain.csproj" />
+    <Project Path="src/FitTerritory.Infrastructure/FitTerritory.Infrastructure.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,63 @@
+using FitTerritory.Application.Dtos.Auth;
+using FitTerritory.Application.Interfaces;
+using FitTerritory.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace FitTerritory.Application.Services;
+
+public class AuthService : IAuthService
+{
+    private readonly IAppDbContext _db;
+    private readonly IJwtTokenGenerator _jwt;
+
+    public AuthService(IAppDbContext db, IJwtTokenGenerator jwt)
+    {
+        _db = db;
+        _jwt = jwt;
+    }
+
+    public async Task<AuthResponse> RegisterAsync(RegisterRequest request)
+    {
+        var email = request.Email.Trim().ToLowerInvariant();
+
+        if (await _db.Users.AnyAsync(u => u.Email == email))
+            throw new InvalidOperationException("Email is already registered.");
+
+        var user = new User
+        {
+            Id = Guid.NewGuid(),
+            Username = request.Username.Trim(),
+            Email = email,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
+            City = request.City,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        _db.Users.Add(user);
+        await _db.SaveChangesAsync();
+
+        return new AuthResponse(user.Id, _jwt.Generate(user), user.Username, user.TotalPoints);
+    }
+
+    public async Task<AuthResponse> LoginAsync(LoginRequest request)
+    {
+        var email = request.Email.Trim().ToLowerInvariant();
+
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email)
+                   ?? throw new InvalidOperationException("Invalid email or password.");
+
+        if (!BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
+            throw new InvalidOperationException("Invalid email or password.");
+
+        return new AuthResponse(user.Id, _jwt.Generate(user), user.Username, user.TotalPoints);
+    }
+
+    public async Task UpdateDeviceTokenAsync(Guid userId, string deviceToken)
+    {
+        var user = await _db.Users.FindAsync(userId)
+                   ?? throw new InvalidOperationException("User not found.");
+
+        user.DeviceToken = deviceToken;
+        await _db.SaveChangesAsync();
+    }
+}

@@ -1,0 +1,24 @@
+using FitTerritory.Domain.Enums;
+
+namespace FitTerritory.Domain.Entities;
+
+public class User
+{
+    public Guid Id { get; set; }
+    public string Username { get; set; } = default!;
+    public string Email { get; set; } = default!;
+    public string PasswordHash { get; set; } = default!;
+    public string? City { get; set; }
+
+    // FCM device token for push notifications
+    public string? DeviceToken { get; set; }
+
+    public int TotalPoints { get; set; }
+    public int StreakCount { get; set; }
+    public DateOnly? LastActivityDate { get; set; }
+
+    public PrivacyLevel PrivacyLevel { get; set; } = PrivacyLevel.Public;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public ICollection<Activity> Activities { get; set; } = new List<Activity>();
+}

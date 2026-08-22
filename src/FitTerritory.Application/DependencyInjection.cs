@@ -1,0 +1,17 @@
+using FitTerritory.Application.Interfaces;
+using FitTerritory.Application.Services;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace FitTerritory.Application;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddApplication(this IServiceCollection services)
+    {
+        services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IActivityService, ActivityService>();
+        services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
+        services.AddSingleton<IGeoService, GeoService>();
+        return services;
+    }
+}
