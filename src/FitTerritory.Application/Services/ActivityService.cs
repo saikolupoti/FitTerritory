@@ -55,7 +55,7 @@ public class ActivityService : IActivityService
                 Longitude = p.Lng,
                 Accuracy = p.Accuracy,
                 Speed = p.Speed,
-                RecordedAt = p.RecordedAt,
+                RecordedAt = ToUtc(p.RecordedAt),
                 IsMock = p.IsMock
             });
         }
@@ -79,9 +79,11 @@ public class ActivityService : IActivityService
             .ToListAsync();
 
         activity.EndTime = DateTime.UtcNow;
-        activity.DurationSeconds = (int)(activity.EndTime.Value - activity.StartTime).TotalSeconds;
         activity.RouteLine = _geo.BuildLineString(points);
         activity.DistanceMeters = _geo.TotalDistanceMeters(points);
+        // Duration comes from the GPS timestamps (offline-first: points may be
+        // uploaded well after recording, so server start/end time is unreliable).
+        activity.DurationSeconds = ComputeDurationSeconds(points, activity.StartTime, activity.EndTime.Value);
         activity.IsClosedRoute = IsClosedLoop(points, activity.DistanceMeters, activity.DurationSeconds);
 
         int earned = (int)(activity.DistanceMeters / 1000.0 * 100);
@@ -99,6 +101,18 @@ public class ActivityService : IActivityService
         await _db.SaveChangesAsync();
 
         return Build(activity, earned);
+    }
+
+    // Prefer the span of recorded GPS timestamps; fall back to server times.
+    private static int ComputeDurationSeconds(
+        IReadOnlyList<ActivityPoint> points, DateTime startTime, DateTime endTime)
+    {
+        if (points.Count >= 2)
+        {
+            var span = (points[^1].RecordedAt - points[0].RecordedAt).TotalSeconds;
+            if (span > 0) return (int)span;
+        }
+        return (int)(endTime - startTime).TotalSeconds;
     }
 
     private bool IsClosedLoop(IReadOnlyList<ActivityPoint> points, double distance, int duration)
@@ -123,6 +137,15 @@ public class ActivityService : IActivityService
             : 1;
         user.LastActivityDate = today;
     }
+
+    // Npgsql 'timestamp with time zone' requires DateTime.Kind == Utc.
+    // Client-supplied timestamps may arrive as Unspecified/Local, so normalize.
+    private static DateTime ToUtc(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+    };
 
     private static CompleteActivityResponse Build(Activity a, int earned) =>
         new(a.Id, a.DistanceMeters, a.DurationSeconds, a.IsClosedRoute, earned, a.Status.ToString());
