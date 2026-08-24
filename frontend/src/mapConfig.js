@@ -17,8 +17,6 @@ export const OSM_STYLE = {
     },
   },
   layers: [{ id: 'basemap', type: 'raster', source: 'basemap' }],
-  // Free hosted glyphs so we can render owner-name text labels on territories.
-  glyphs: 'https://fonts.openmaptiles.org/{fontstack}/{range}.pbf',
 };
 
 export const DEFAULT_CENTER = [78.4867, 17.385]; // Hyderabad [lng, lat]
@@ -66,23 +64,7 @@ export function addTerritoryLayers(map) {
       'line-opacity': 0.9,
     },
   });
-  // Owner-name label at each base so everyone can see whose territory it is.
-  map.addLayer({
-    id: 'terr-label', type: 'symbol', source: 'territories',
-    layout: {
-      'symbol-placement': 'point',
-      'text-field': ['get', 'owner'],
-      'text-font': ['Noto Sans Regular'],
-      'text-size': 12,
-      'text-allow-overlap': false,
-      'text-optional': true,
-    },
-    paint: {
-      'text-color': ['case', ['get', 'mine'], '#15803d', '#b91c1c'],
-      'text-halo-color': '#ffffff',
-      'text-halo-width': 1.6,
-    },
-  });
+  // Owner name is shown on tap via attachTerritoryPopup (no glyphs needed).
 }
 
 // Wire a click popup on territories: tap a base to see who owns it. Pass the
