@@ -55,7 +55,7 @@ export function addTerritoryLayers(map) {
   map.addSource('territories', { type: 'geojson', data: territoriesToGeoJSON([], null) });
   map.addLayer({
     id: 'terr-fill', type: 'fill', source: 'territories',
-    paint: { 'fill-color': ['case', ['get', 'mine'], '#16a34a', '#ef4444'], 'fill-opacity': 0.20 },
+    paint: { 'fill-color': ['case', ['get', 'mine'], '#16a34a', '#ef4444'], 'fill-opacity': 0.30 },
   });
   map.addLayer({
     id: 'terr-line', type: 'line', source: 'territories',

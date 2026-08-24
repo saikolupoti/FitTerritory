@@ -37,7 +37,6 @@ export default function MapView() {
 
     map.on('load', () => {
       map.resize();
-      setTimeout(() => { try { geolocate.trigger(); } catch { /* ignore */ } }, 400);
       addTerritoryLayers(map);
       attachTerritoryPopup(map, maplibregl.Popup);
       load();
