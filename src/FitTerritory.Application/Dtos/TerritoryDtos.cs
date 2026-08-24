@@ -23,3 +23,12 @@ public record TerritorySummary(
     double CenterLng,
     DateTime CapturedAt,
     int CaptureCount);
+
+// One entry in a base's ownership timeline.
+public record CaptureHistoryItem(
+    Guid Id,
+    string Action,              // "Created" | "Captured" | "Defended"
+    string? PreviousOwnerUsername,
+    string NewOwnerUsername,
+    double OverlapPercentage,
+    DateTime CapturedAt);

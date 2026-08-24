@@ -13,6 +13,7 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<ActivityPoint> ActivityPoints => Set<ActivityPoint>();
     public DbSet<Territory> Territories => Set<Territory>();
     public DbSet<Capture> Captures => Set<Capture>();
+    public DbSet<Notification> Notifications => Set<Notification>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -74,6 +75,19 @@ public class AppDbContext : DbContext, IAppDbContext
             e.HasOne(c => c.Territory)
                 .WithMany(t => t.Captures)
                 .HasForeignKey(c => c.TerritoryId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<Notification>(e =>
+        {
+            e.HasKey(n => n.Id);
+            e.HasIndex(n => new { n.UserId, n.IsRead });
+            e.Property(n => n.Type).HasMaxLength(40).IsRequired();
+            e.Property(n => n.Title).HasMaxLength(160).IsRequired();
+            e.Property(n => n.Body).HasMaxLength(500).IsRequired();
+            e.HasOne(n => n.User)
+                .WithMany()
+                .HasForeignKey(n => n.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

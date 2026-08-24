@@ -31,4 +31,8 @@ public class TerritoriesController : ControllerBase
         var t = await _territories.GetByIdAsync(id);
         return t == null ? NotFound() : Ok(t);
     }
+
+    [HttpGet("{id:guid}/history")]
+    public async Task<IActionResult> History(Guid id)
+        => Ok(await _territories.GetHistoryAsync(id));
 }

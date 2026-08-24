@@ -10,6 +10,7 @@ public interface IAppDbContext
     DbSet<ActivityPoint> ActivityPoints { get; }
     DbSet<Territory> Territories { get; }
     DbSet<Capture> Captures { get; }
+    DbSet<Notification> Notifications { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

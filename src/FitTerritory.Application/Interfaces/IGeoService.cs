@@ -15,5 +15,9 @@ public interface IGeoService
 
     // Approximate area of a lat/lng polygon in square meters.
     double PolygonAreaSqMeters(Polygon polygon);
+
+    // Fraction (0..1) of the existing base that the challenger loop covers,
+    // i.e. area(challenger ∩ existing) / area(existing). Used for capture rules.
+    double OverlapFraction(Polygon challenger, Polygon existing);
 }
 

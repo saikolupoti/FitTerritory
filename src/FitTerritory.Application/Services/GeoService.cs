@@ -113,6 +113,47 @@ public class GeoService : IGeoService
         return Math.Abs(area) / 2.0;
     }
 
+    // Fraction (0..1) of the existing base covered by the challenger loop.
+    public double OverlapFraction(Polygon challenger, Polygon existing)
+    {
+        double existingArea = PolygonAreaSqMeters(existing);
+        if (existingArea <= 0) return 0;
+
+        Geometry intersection;
+        try
+        {
+            intersection = challenger.Intersection(existing);
+        }
+        catch
+        {
+            // Repair invalid geometries (self-intersections) and retry.
+            intersection = challenger.Buffer(0).Intersection(existing.Buffer(0));
+        }
+
+        if (intersection.IsEmpty) return 0;
+
+        double overlapArea = GeometryAreaSqMeters(intersection);
+        return Math.Min(1.0, overlapArea / existingArea);
+    }
+
+    // Area of any polygonal geometry (Polygon or MultiPolygon) in square meters.
+    private double GeometryAreaSqMeters(Geometry geometry)
+    {
+        switch (geometry)
+        {
+            case Polygon p when !p.IsEmpty:
+                return PolygonAreaSqMeters(p);
+            case MultiPolygon mp:
+                double sum = 0;
+                for (int i = 0; i < mp.NumGeometries; i++)
+                    if (mp.GetGeometryN(i) is Polygon poly && !poly.IsEmpty)
+                        sum += PolygonAreaSqMeters(poly);
+                return sum;
+            default:
+                return 0;
+        }
+    }
+
     private Polygon? ExtractLargestPolygon(Geometry geometry)
     {
         return geometry switch
