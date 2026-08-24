@@ -14,4 +14,10 @@ public class ActivitySettings
     // Max average speed (m/s) allowed for a real (non-mock) activity to count.
     // ~8 m/s ≈ 29 km/h: above a sprint, so it rejects cycling/driving.
     public double MaxSpeedMps { get; set; } = 8;
+
+    // Server-side GPS cleaning: drop readings whose reported accuracy is worse
+    // than this (m), and drop teleport outliers implying speed above the jump
+    // limit (m/s). Mock (Draw) points are never cleaned.
+    public double MaxAccuracyMeters { get; set; } = 40;
+    public double MaxJumpSpeedMps { get; set; } = 12;
 }

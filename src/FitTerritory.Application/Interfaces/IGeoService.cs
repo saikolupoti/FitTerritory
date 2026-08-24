@@ -13,6 +13,11 @@ public interface IGeoService
     // cannot form a usable area.
     Polygon? BuildTerritoryPolygon(IReadOnlyList<ActivityPoint> points);
 
+    // Build a territory shaped exactly like the walked path (corridor ribbon +
+    // filled interior for closed loops), unioned into a single Polygon (4326).
+    Polygon? BuildTrackTerritory(
+        IReadOnlyList<ActivityPoint> points, double corridorRadiusMeters);
+
     // Turn any walked path (open, out-and-back or loop) into a territory built
     // from fixed hex-grid cells, unioned into a single Polygon (SRID 4326).
     Polygon? BuildHexTerritory(

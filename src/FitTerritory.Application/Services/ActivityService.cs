@@ -80,10 +80,13 @@ public class ActivityService : IActivityService
         if (activity.Status == ActivityStatus.Completed)
             return Build(activity, 0);
 
-        var points = await _db.ActivityPoints
+        var rawPoints = await _db.ActivityPoints
             .Where(p => p.ActivityId == activity.Id)
             .OrderBy(p => p.RecordedAt)
             .ToListAsync();
+
+        // Backstop GPS cleaning (client already smooths, this catches the rest).
+        var points = CleanPoints(rawPoints);
 
         activity.EndTime = DateTime.UtcNow;
         activity.RouteLine = _geo.BuildLineString(points);
@@ -129,6 +132,72 @@ public class ActivityService : IActivityService
         await _db.SaveChangesAsync();
 
         return Build(activity, earned, territory, user?.StreakCount ?? 0);
+    }
+
+    public async Task<IReadOnlyList<ActivityHistoryItem>> GetMineAsync(Guid userId, int limit = 50)
+    {
+        if (limit <= 0) limit = 50;
+
+        var activities = await _db.Activities
+            .Where(a => a.UserId == userId && a.Status == ActivityStatus.Completed)
+            .OrderByDescending(a => a.EndTime ?? a.StartTime)
+            .Take(limit)
+            .Select(a => new
+            {
+                a.Id,
+                a.ActivityType,
+                a.DistanceMeters,
+                a.DurationSeconds,
+                a.IsClosedRoute,
+                a.Status,
+                a.StartTime,
+                a.EndTime,
+                a.RouteLine
+            })
+            .ToListAsync();
+
+        return activities.Select(a => new ActivityHistoryItem(
+            a.Id,
+            (int)a.ActivityType,
+            a.DistanceMeters,
+            a.DurationSeconds,
+            a.IsClosedRoute,
+            a.Status.ToString(),
+            a.StartTime,
+            a.EndTime,
+            a.RouteLine?.Coordinates
+                .Select(c => new[] { c.X, c.Y })
+                .ToList() ?? new List<double[]>()))
+            .ToList();
+    }
+
+    // Drop unreliable GPS readings before building geometry/distance: readings
+    // with poor accuracy, and teleport outliers (implausible jump speed from the
+    // last kept point). Mock (Draw) walks are returned untouched. Falls back to
+    // the raw list if cleaning would leave too few points to form a route.
+    private List<ActivityPoint> CleanPoints(List<ActivityPoint> points)
+    {
+        if (points.Count < 2 || points.All(p => p.IsMock)) return points;
+
+        var kept = new List<ActivityPoint>();
+        ActivityPoint? last = null;
+        foreach (var p in points)
+        {
+            if (!p.IsMock && p.Accuracy > 0 && p.Accuracy > _cfg.MaxAccuracyMeters)
+                continue;
+
+            if (last != null)
+            {
+                double d = _geo.Haversine(last.Latitude, last.Longitude, p.Latitude, p.Longitude);
+                double dt = Math.Max(1.0, (p.RecordedAt - last.RecordedAt).TotalSeconds);
+                if (d / dt > _cfg.MaxJumpSpeedMps) continue; // teleport spike
+            }
+
+            kept.Add(p);
+            last = p;
+        }
+
+        return kept.Count >= 2 ? kept : points;
     }
 
     // Returns a rejection reason if the average speed is implausibly fast for

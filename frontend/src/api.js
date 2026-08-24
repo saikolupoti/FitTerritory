@@ -56,6 +56,7 @@ export const api = {
     request(`/activities/${activityId}/points`, { method: 'POST', body: { points } }),
   completeActivity: (activityId) =>
     request(`/activities/${activityId}/complete`, { method: 'POST' }),
+  myActivities: (limit = 50) => request(`/activities/mine?limit=${limit}`),
 
   // ---- Territories ----
   myTerritories: () => request('/territories/mine'),

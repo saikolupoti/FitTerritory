@@ -383,3 +383,54 @@ button.record .rec-dot {
 
 /* MapLibre control tweaks */
 .maplibregl-ctrl-group { border-radius: 12px !important; overflow: hidden; box-shadow: var(--shadow-md) !important; }
+
+/* ---------- Result / walk-detail centered card ---------- */
+.result-overlay {
+  position: fixed; inset: 0; z-index: 1000;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(15,23,42,.55); backdrop-filter: blur(2px); padding: 16px;
+}
+.result-modal {
+  width: 100%; max-width: 340px;
+  background: #fff; border-radius: 20px; padding: 18px;
+  box-shadow: 0 20px 60px rgba(15,23,42,.35);
+  animation: pop .18s ease-out;
+}
+@keyframes pop { from { transform: scale(.94); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.route-thumb-wrap { display: flex; justify-content: center; }
+.stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.stat-grid .stat { align-items: center; text-align: center; }
+.stat-grid .stat b { font-size: 18px; }
+
+/* ---------- Route thumbnail (SVG) ---------- */
+.route-thumb-bg { fill: #f1f5f9; }
+.route-thumb-casing { stroke: #ffffff; }
+.route-thumb-line { stroke: #fc4c02; }
+.route-thumb-start { fill: #16a34a; stroke: #fff; stroke-width: 1.5; }
+.route-thumb-end { fill: #fc4c02; stroke: #fff; stroke-width: 1.5; }
+.route-thumb-empty { fill: #94a3b8; font-size: 12px; }
+
+/* ---------- Tabs ---------- */
+.tabs { display: flex; gap: 8px; }
+.tab {
+  flex: 1; background: #fff; color: var(--ink);
+  border: 1px solid var(--line); border-radius: 12px; padding: 10px;
+  font-weight: 700;
+}
+.tab.active { background: var(--orange); color: #fff; border-color: var(--orange); }
+
+/* ---------- Walk history grid ---------- */
+.walk-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.walk-card {
+  background: #fff; border: 1px solid var(--line); border-radius: 16px;
+  padding: 10px; text-align: left; display: flex; flex-direction: column;
+  gap: 8px; box-shadow: 0 4px 12px rgba(15,23,42,.05);
+}
+.walk-card .walk-meta { display: flex; flex-direction: column; gap: 2px; }
+.walk-card .walk-meta b { font-size: 15px; }
+
+/* ---------- Territory owner popup ---------- */
+.terr-pop { font-size: 13px; line-height: 1.4; }
+.terr-pop b { font-size: 14px; }
+.terr-pop .mine { color: #15803d; font-weight: 700; }
+.terr-pop .rival { color: #b91c1c; font-weight: 700; }

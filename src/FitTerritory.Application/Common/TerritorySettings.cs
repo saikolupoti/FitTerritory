@@ -10,6 +10,10 @@ public class TerritorySettings
     // ~4,150 m² per cell.
     public double HexRadiusMeters { get; set; } = 40;
 
+    // Half-width (m) of the corridor traced around the exact walked path when a
+    // base is shaped like the track (Strava-style). ~15m ≈ 30m wide ribbon.
+    public double CorridorRadiusMeters { get; set; } = 15;
+
     // Bonus points for creating a new base.
     public int NewBaseBonus { get; set; } = 100;
 

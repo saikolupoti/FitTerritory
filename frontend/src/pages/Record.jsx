@@ -3,9 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import maplibregl from 'maplibre-gl';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
+import { createGpsTracker } from '../gpsFilter';
+import RouteThumb from '../components/RouteThumb';
 import {
   OSM_STYLE, DEFAULT_CENTER, territoriesToGeoJSON,
-  addTerritoryLayers, addRouteLayers, setRouteData, clearRoute,
+  addTerritoryLayers, addRouteLayers, setRouteData, clearRoute, attachTerritoryPopup,
 } from '../mapConfig';
 
 // Haversine distance (meters) between two [lng,lat] points.
@@ -39,6 +41,7 @@ export default function Record() {
   const mapRef = useRef(null);
   const containerRef = useRef(null);
   const watchIdRef = useRef(null);
+  const trackerRef = useRef(null);
 
   // step: choose (Walk/Run) -> track (map + record/draw)
   const [step, setStep] = useState('choose');
@@ -48,6 +51,8 @@ export default function Record() {
   const [livePoints, setLivePoints] = useState([]);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
+  const [resultCoords, setResultCoords] = useState([]);
+  const [skipped, setSkipped] = useState(0);
   const [err, setErr] = useState('');
   const [elapsed, setElapsed] = useState(0);
   const startTimeRef = useRef(0);
@@ -101,6 +106,7 @@ export default function Record() {
         { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
       );
       addTerritoryLayers(map);
+      attachTerritoryPopup(map, maplibregl.Popup);
       addRouteLayers(map);
       loadTerritories();
     });
@@ -164,19 +170,29 @@ export default function Record() {
 
   function startLive() {
     setResult(null); setErr('');
-    setDrawPoints([]); setLivePoints([]);
+    setDrawPoints([]); setLivePoints([]); setSkipped(0);
     if (!navigator.geolocation) { setErr('Geolocation not supported by this browser.'); return; }
     setMode('live');
     startTimeRef.current = Date.now();
     setElapsed(0);
+    trackerRef.current = createGpsTracker();
     watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
         const { longitude, latitude, accuracy, speed } = pos.coords;
-        setLivePoints((prev) => [...prev, {
-          lng: longitude, lat: latitude,
-          accuracy: accuracy ?? 0, speed: speed ?? 0,
-          ts: new Date().toISOString(),
-        }]);
+        const t = pos.timestamp || Date.now();
+        // Clean + smooth before storing so the drawn track matches reality.
+        const out = trackerRef.current.push(
+          { lat: latitude, lng: longitude, accuracy: accuracy ?? 0, speed: speed ?? 0 }, t);
+        if (out.accepted) {
+          setLivePoints((prev) => [...prev, {
+            lng: out.point.lng, lat: out.point.lat,
+            accuracy: out.point.accuracy, speed: speed ?? 0,
+            ts: new Date(t).toISOString(),
+          }]);
+        } else if (out.reason === 'low-accuracy' || out.reason === 'jump') {
+          setSkipped((n) => n + 1);
+        }
+        // Follow the raw fix so the map still tracks the user even while filtering.
         mapRef.current?.easeTo({ center: [longitude, latitude] });
       },
       (e) => setErr(`GPS error: ${e.message}. Tip: allow location, or use “Draw loop”.`),
@@ -212,7 +228,8 @@ export default function Record() {
       lat: p.lat, lng: p.lng, accuracy: p.accuracy, speed: p.speed,
       recordedAt: p.ts, isMock: false,
     }));
-    if (pts.length >= 3) pts.push({ ...pts[0], recordedAt: new Date(now).toISOString() });
+    // Do NOT force-close the live path — the base is shaped exactly like the
+    // real walk (open A→B or a natural loop). The server closes genuine loops.
     return pts;
   }
 
@@ -229,15 +246,16 @@ export default function Record() {
     stopWatch();
     try {
       const points = buildPayload();
-      if (points.length < 4) throw new Error('Need at least 3 points to form a loop.');
+      if (points.length < 2) throw new Error('Need at least 2 GPS points to save a walk.');
       const { activityId } = await api.startActivity(activityType);
       await api.uploadPoints(activityId, points);
       const res = await api.completeActivity(activityId);
-      setResult(res);
-      setMode('idle');
-      // Keep the walked path on screen as a closed loop and zoom to fit the area covered.
       const coords = points.map((p) => [p.lng, p.lat]);
-      setRouteData(mapRef.current, coords, { closeLoop: true, showVertices: false });
+      setResult(res);
+      setResultCoords(coords);
+      setMode('idle');
+      // Show exactly the walked path (don't fake-close open walks) and zoom to fit.
+      setRouteData(mapRef.current, coords, { closeLoop: false, showVertices: false });
       fitToCoords(coords);
       await loadTerritories();
     } catch (ex) {
@@ -319,48 +337,56 @@ export default function Record() {
           <div className="stat"><b>{fmtTime(elapsed)}</b><span>time</span></div>
           <div className="stat"><b>{fmtPace(elapsed, liveMeters)}</b><span>pace</span></div>
           <div className="stat"><b>{livePoints.length}</b><span>GPS pts</span></div>
+          {skipped > 0 && <div className="stat"><b>{skipped}</b><span>filtered</span></div>}
         </div>
       )}
 
       {result && (
-        <div className="panel stack" style={{ gap: 10 }}>
-          <div className="row">
-            <b className="grow" style={{ fontSize: 16 }}>
-              {result.status === 'Rejected'
-                ? '🚫 Walk rejected'
-                : result.territory
-                  ? `${result.territory.action}: ${result.territory.territoryName}`
-                  : 'Walk saved'}
-            </b>
-            <button className="ghost" onClick={() => setResult(null)}>✕</button>
-          </div>
-          {result.status === 'Rejected' ? (
-            <div className="error">
-              {result.rejectReason || 'This activity was too fast to count. Only walking and running are allowed.'}
+        <div className="result-overlay" onClick={() => setResult(null)}>
+          <div className="result-modal stack" style={{ gap: 12 }} onClick={(e) => e.stopPropagation()}>
+            <div className="row">
+              <b className="grow" style={{ fontSize: 17 }}>
+                {result.status === 'Rejected'
+                  ? '🚫 Walk rejected'
+                  : result.territory
+                    ? `${result.territory.action}: ${result.territory.territoryName}`
+                    : '✅ Walk saved'}
+              </b>
+              <button className="ghost" onClick={() => setResult(null)}>✕</button>
             </div>
-          ) : (
-          <>
-          <div className="row" style={{ gap: 22 }}>
-            <div className="stat"><b>{(result.distanceMeters / 1000).toFixed(2)}</b><span>km</span></div>
-            <div className="stat"><b>{fmtTime(result.durationSeconds)}</b><span>time</span></div>
-            <div className="stat"><b>{fmtPace(result.durationSeconds, result.distanceMeters)}</b><span>pace</span></div>
-            <div className="stat"><b>{result.pointsEarned}</b><span>points</span></div>
-            <div className="stat"><b>{result.isClosedRoute ? 'Yes' : 'No'}</b><span>loop</span></div>
-            {result.streakCount > 0 && (
-              <div className="stat"><b>🔥 {result.streakCount}</b><span>streak</span></div>
+
+            {result.status === 'Rejected' ? (
+              <div className="error">
+                {result.rejectReason || 'This activity was too fast to count. Only walking and running are allowed.'}
+              </div>
+            ) : (
+              <>
+                <div className="route-thumb-wrap">
+                  <RouteThumb coords={resultCoords} size={240} height={170} closeLoop={result.isClosedRoute} />
+                </div>
+                <div className="stat-grid">
+                  <div className="stat"><b>{(result.distanceMeters / 1000).toFixed(2)}</b><span>km</span></div>
+                  <div className="stat"><b>{fmtTime(result.durationSeconds)}</b><span>time</span></div>
+                  <div className="stat"><b>{fmtPace(result.durationSeconds, result.distanceMeters)}</b><span>pace</span></div>
+                  <div className="stat"><b>{result.pointsEarned}</b><span>points</span></div>
+                  <div className="stat"><b>{result.isClosedRoute ? 'Yes' : 'No'}</b><span>loop</span></div>
+                  {result.streakCount > 0 && (
+                    <div className="stat"><b>🔥 {result.streakCount}</b><span>streak</span></div>
+                  )}
+                  {result.territory?.overlapPercentage > 0 && (
+                    <div className="stat"><b>{result.territory.overlapPercentage}%</b><span>overlap</span></div>
+                  )}
+                </div>
+                {result.territory?.previousOwnerUsername && (
+                  <div className="ok">🏴 Captured from {result.territory.previousOwnerUsername}!</div>
+                )}
+              </>
             )}
-            {result.territory?.overlapPercentage > 0 && (
-              <div className="stat"><b>{result.territory.overlapPercentage}%</b><span>overlap</span></div>
-            )}
-          </div>
-          {result.territory?.previousOwnerUsername && (
-            <div className="ok">🏴 Captured from {result.territory.previousOwnerUsername}!</div>
-          )}
-          </>
-          )}
-          <div className="row">
-            <button className="secondary grow" onClick={() => nav('/bases')}>View my bases</button>
-            <button className="grow" onClick={() => setResult(null)}>Record another</button>
+
+            <div className="row">
+              <button className="secondary grow" onClick={() => nav('/bases')}>View my bases</button>
+              <button className="grow" onClick={() => setResult(null)}>Record another</button>
+            </div>
           </div>
         </div>
       )}

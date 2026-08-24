@@ -92,6 +92,56 @@ public class GeoService : IGeoService
     private const int MaxInteriorScanCells = 20000;
 
     /// <summary>
+    /// Build a territory shaped exactly like the walked path (Strava-style),
+    /// NOT snapped to a hex grid. The path is buffered into a corridor of the
+    /// given radius so the base traces precisely where the user went; when the
+    /// walk closes into a loop the enclosed interior is filled in too. Returns
+    /// a single Polygon (SRID 4326), or null when there is too little data.
+    /// </summary>
+    public Polygon? BuildTrackTerritory(
+        IReadOnlyList<ActivityPoint> points, double corridorRadiusMeters)
+    {
+        if (points.Count == 0) return null;
+        if (corridorRadiusMeters <= 0) corridorRadiusMeters = 15.0;
+
+        // Convert the metric corridor radius to degrees (~111.32 km per degree).
+        double radiusDeg = corridorRadiusMeters / 111320.0;
+
+        var parts = new List<Geometry>();
+
+        // 1) Corridor ribbon that follows the exact path.
+        var line = BuildLineString(points);
+        if (line != null && line.Coordinates.Length >= 2)
+        {
+            var corridor = line.Buffer(radiusDeg);
+            if (corridor is { IsEmpty: false }) parts.Add(corridor);
+        }
+        else
+        {
+            // Single point → small circular base.
+            var pt = _factory.CreatePoint(new Coordinate(points[0].Longitude, points[0].Latitude));
+            var disc = pt.Buffer(radiusDeg);
+            if (disc is { IsEmpty: false }) parts.Add(disc);
+        }
+
+        // 2) Fill the enclosed interior when the walk actually loops back.
+        if (points.Count >= 3)
+        {
+            double closureGap = Haversine(
+                points[0].Latitude, points[0].Longitude,
+                points[^1].Latitude, points[^1].Longitude);
+            if (closureGap <= LoopClosureMeters)
+            {
+                var loop = BuildTerritoryPolygon(points);
+                if (loop is { IsEmpty: false }) parts.Add(loop);
+            }
+        }
+
+        if (parts.Count == 0) return null;
+        return parts.Count == 1 ? ExtractLargestPolygon(parts[0]) : SafeUnion(parts);
+    }
+
+    /// <summary>
     /// Turn any walked path into a territory made of fixed hex-grid cells:
     /// every cell the path crosses becomes owned ground, and for a genuinely
     /// closed loop the cells enclosed inside are filled too. Open paths (A→B)

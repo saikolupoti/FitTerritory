@@ -32,4 +32,8 @@ public class ActivitiesController : ControllerBase
     [HttpPost("{id:guid}/complete")]
     public async Task<IActionResult> Complete(Guid id)
         => Ok(await _activities.CompleteAsync(User.GetUserId(), id));
+
+    [HttpGet("mine")]
+    public async Task<IActionResult> Mine([FromQuery] int limit = 50)
+        => Ok(await _activities.GetMineAsync(User.GetUserId(), limit));
 }

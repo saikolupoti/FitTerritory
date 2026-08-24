@@ -7,4 +7,5 @@ public interface IActivityService
     Task<Guid> StartAsync(Guid userId, StartActivityRequest request);
     Task AddPointsAsync(Guid userId, Guid activityId, UploadPointsRequest request);
     Task<CompleteActivityResponse> CompleteAsync(Guid userId, Guid activityId);
+    Task<IReadOnlyList<ActivityHistoryItem>> GetMineAsync(Guid userId, int limit = 50);
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
-import { OSM_STYLE, DEFAULT_CENTER, territoriesToGeoJSON, addTerritoryLayers } from '../mapConfig';
+import { OSM_STYLE, DEFAULT_CENTER, territoriesToGeoJSON, addTerritoryLayers, attachTerritoryPopup } from '../mapConfig';
 
 export default function MapView() {
   const { user } = useAuth();
@@ -42,6 +42,7 @@ export default function MapView() {
         { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
       );
       addTerritoryLayers(map);
+      attachTerritoryPopup(map, maplibregl.Popup);
       load();
     });
 

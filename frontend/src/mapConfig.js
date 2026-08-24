@@ -17,6 +17,8 @@ export const OSM_STYLE = {
     },
   },
   layers: [{ id: 'basemap', type: 'raster', source: 'basemap' }],
+  // Free hosted glyphs so we can render owner-name text labels on territories.
+  glyphs: 'https://fonts.openmaptiles.org/{fontstack}/{range}.pbf',
 };
 
 export const DEFAULT_CENTER = [78.4867, 17.385]; // Hyderabad [lng, lat]
@@ -64,6 +66,48 @@ export function addTerritoryLayers(map) {
       'line-opacity': 0.9,
     },
   });
+  // Owner-name label at each base so everyone can see whose territory it is.
+  map.addLayer({
+    id: 'terr-label', type: 'symbol', source: 'territories',
+    layout: {
+      'symbol-placement': 'point',
+      'text-field': ['get', 'owner'],
+      'text-font': ['Noto Sans Regular'],
+      'text-size': 12,
+      'text-allow-overlap': false,
+      'text-optional': true,
+    },
+    paint: {
+      'text-color': ['case', ['get', 'mine'], '#15803d', '#b91c1c'],
+      'text-halo-color': '#ffffff',
+      'text-halo-width': 1.6,
+    },
+  });
+}
+
+// Wire a click popup on territories: tap a base to see who owns it. Pass the
+// maplibregl.Popup constructor from the caller to avoid a second import.
+export function attachTerritoryPopup(map, PopupCtor) {
+  const popup = new PopupCtor({ closeButton: true, closeOnClick: true, offset: 10 });
+  map.on('click', 'terr-fill', (e) => {
+    const f = e.features?.[0];
+    if (!f) return;
+    const p = f.properties || {};
+    const mine = p.mine === true || p.mine === 'true';
+    const who = mine ? 'You' : (p.owner || 'Rival');
+    popup
+      .setLngLat(e.lngLat)
+      .setHTML(
+        `<div class="terr-pop">` +
+        `<b>${p.name || 'Base'}</b>` +
+        `<div class="${mine ? 'mine' : 'rival'}">${mine ? '🟢 Your base' : '🔴 ' + who + "'s base"}</div>` +
+        `<small>This territory belongs to ${who}.</small>` +
+        `</div>`
+      )
+      .addTo(map);
+  });
+  map.on('mouseenter', 'terr-fill', () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', 'terr-fill', () => { map.getCanvas().style.cursor = ''; });
 }
 
 // Adds the route layers used while recording/drawing:

@@ -36,8 +36,8 @@ public class TerritoryService : ITerritoryService
     public async Task<TerritoryResult?> ProcessLoopAsync(
         Activity activity, IReadOnlyList<ActivityPoint> points)
     {
-        // The cells this walk covers (path ribbon + interior fill for real loops).
-        var claimPoly = _geo.BuildHexTerritory(points, _cfg.HexRadiusMeters, fillInterior: true);
+        // The exact walked-track shape (corridor ribbon + interior fill for loops).
+        var claimPoly = _geo.BuildTrackTerritory(points, _cfg.CorridorRadiusMeters);
         if (claimPoly == null) return null;
 
         var challenger = await _db.Users
