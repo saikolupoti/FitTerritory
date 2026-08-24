@@ -79,14 +79,15 @@ export default function MapView() {
       map.getSource('territories')?.setData(territoriesToGeoJSON(all, user?.userId));
       setNearby(near || []);
 
-      // Make sure the user actually sees the right base(s).
+      // Always frame what we're showing so bases are never off-screen.
       if (focus) {
         map.flyTo({ center: [focus.lng, focus.lat], zoom: 16, essential: true });
-      } else if (mine && mine.length) {
+      } else if (all.length) {
         const b = new maplibregl.LngLatBounds();
         let any = false;
-        mine.forEach((t) => (t.boundary || []).forEach((c) => { b.extend(c); any = true; }));
+        all.forEach((t) => (t.boundary || []).forEach((c) => { b.extend(c); any = true; }));
         if (any) map.fitBounds(b, { padding: 70, maxZoom: 16, duration: 700 });
+        else map.flyTo({ center: [center.lng, center.lat], zoom: 15, essential: true });
       } else {
         map.flyTo({ center: [center.lng, center.lat], zoom: 15, essential: true });
       }
