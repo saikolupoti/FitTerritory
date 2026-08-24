@@ -9,4 +9,6 @@ public record CompleteActivityResponse(
     bool IsClosedRoute,
     int PointsEarned,
     string Status,
-    TerritoryResult? Territory = null);
+    TerritoryResult? Territory = null,
+    int StreakCount = 0,
+    string? RejectReason = null);

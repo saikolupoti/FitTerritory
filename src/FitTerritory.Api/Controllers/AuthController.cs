@@ -23,6 +23,11 @@ public class AuthController : ControllerBase
         => Ok(await _auth.LoginAsync(request));
 
     [Authorize]
+    [HttpGet("me")]
+    public async Task<IActionResult> Me()
+        => Ok(await _auth.GetProfileAsync(User.GetUserId()));
+
+    [Authorize]
     [HttpPut("device-token")]
     public async Task<IActionResult> DeviceToken(DeviceTokenRequest request)
     {

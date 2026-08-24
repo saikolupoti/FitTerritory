@@ -22,7 +22,9 @@ public record TerritorySummary(
     double CenterLat,
     double CenterLng,
     DateTime CapturedAt,
-    int CaptureCount);
+    int CaptureCount,
+    // Outer ring of the base polygon as [lng, lat] pairs (SRID 4326) for map rendering.
+    IReadOnlyList<double[]> Boundary);
 
 // One entry in a base's ownership timeline.
 public record CaptureHistoryItem(

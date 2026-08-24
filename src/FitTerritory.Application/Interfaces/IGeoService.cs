@@ -13,11 +13,25 @@ public interface IGeoService
     // cannot form a usable area.
     Polygon? BuildTerritoryPolygon(IReadOnlyList<ActivityPoint> points);
 
+    // Turn any walked path (open, out-and-back or loop) into a territory built
+    // from fixed hex-grid cells, unioned into a single Polygon (SRID 4326).
+    Polygon? BuildHexTerritory(
+        IReadOnlyList<ActivityPoint> points, double hexRadiusMeters, bool fillInterior = true);
+
     // Approximate area of a lat/lng polygon in square meters.
     double PolygonAreaSqMeters(Polygon polygon);
 
     // Fraction (0..1) of the existing base that the challenger loop covers,
     // i.e. area(challenger ∩ existing) / area(existing). Used for capture rules.
     double OverlapFraction(Polygon challenger, Polygon existing);
+
+    // Largest single polygon of any geometry, or null if none.
+    Polygon? LargestPolygon(Geometry geometry);
+
+    // a − b as the largest resulting polygon (repairs invalid input); null if empty.
+    Polygon? SafeDifference(Geometry a, Geometry b);
+
+    // Union of many geometries as the largest resulting polygon; null if empty.
+    Polygon? SafeUnion(IEnumerable<Geometry> geometries);
 }
 

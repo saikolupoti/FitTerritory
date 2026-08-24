@@ -52,6 +52,16 @@ public class AuthService : IAuthService
         return new AuthResponse(user.Id, _jwt.Generate(user), user.Username, user.TotalPoints);
     }
 
+    public async Task<ProfileResponse> GetProfileAsync(Guid userId)
+    {
+        var user = await _db.Users.FindAsync(userId)
+                   ?? throw new InvalidOperationException("User not found.");
+
+        return new ProfileResponse(
+            user.Id, user.Username, user.City,
+            user.TotalPoints, user.StreakCount, user.LastActivityDate);
+    }
+
     public async Task UpdateDeviceTokenAsync(Guid userId, string deviceToken)
     {
         var user = await _db.Users.FindAsync(userId)

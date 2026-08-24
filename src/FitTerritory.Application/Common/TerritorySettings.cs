@@ -6,6 +6,10 @@ public class TerritorySettings
     // Minimum enclosed area (m²) for a loop to count as a base.
     public double MinAreaSqMeters { get; set; } = 2000;
 
+    // Circumradius (m) of each hex cell on the territory grid. ~40m ≈ 80m across,
+    // ~4,150 m² per cell.
+    public double HexRadiusMeters { get; set; } = 40;
+
     // Bonus points for creating a new base.
     public int NewBaseBonus { get; set; } = 100;
 
@@ -30,4 +34,14 @@ public class TerritorySettings
 
     // Energy added to a base each time it is captured or defended.
     public int EnergyPerCapture { get; set; } = 5;
+
+    // Two walks over the same ground within this window co-own it (shared base).
+    public int SharedWindowSeconds { get; set; } = 60;
+
+    // Minimum overlapped area (m²) before a rival's base is affected at all.
+    public double MinTransferAreaSqM { get; set; } = 300;
+
+    // Minimum area (m²) a rival's base must retain to survive a partial capture;
+    // below this it is fully captured.
+    public double MinRemainAreaSqM { get; set; } = 300;
 }

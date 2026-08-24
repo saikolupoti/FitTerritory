@@ -1,3 +1,4 @@
+using FitTerritory.Application.Common;
 using FitTerritory.Application.Interfaces;
 using FitTerritory.Domain.Entities;
 using NetTopologySuite;
@@ -37,8 +38,7 @@ public class GeoService : IGeoService
     public double Haversine(double lat1, double lon1, double lat2, double lon2)
     {
         const double earthRadiusMeters = 6371000;
-        double dLat = ToRadians(lat2 - lat1);
-        double dLon = ToRadians(lon2 - lon1);
+        double dLat = ToRadians(lat2 - lat1);        double dLon = ToRadians(lon2 - lon1);
         double a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) +
                    Math.Cos(ToRadians(lat1)) * Math.Cos(ToRadians(lat2)) *
                    Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
@@ -87,14 +87,92 @@ public class GeoService : IGeoService
 
     // Approximate polygon area in square meters using a local equirectangular
     // projection centered on the polygon's centroid (accurate for small areas).
+    // Distance (m) between the first and last GPS point — used to detect a closed loop.
+    private const double LoopClosureMeters = 80.0;
+    private const int MaxInteriorScanCells = 20000;
+
+    /// <summary>
+    /// Turn any walked path into a territory made of fixed hex-grid cells:
+    /// every cell the path crosses becomes owned ground, and for a genuinely
+    /// closed loop the cells enclosed inside are filled too. Open paths (A→B)
+    /// and out-and-back walks therefore still claim a ribbon of cells. Returns
+    /// the union of those cells as a single Polygon (SRID 4326), or null.
+    /// </summary>
+    public Polygon? BuildHexTerritory(
+        IReadOnlyList<ActivityPoint> points, double hexRadiusMeters, bool fillInterior = true)
+    {
+        if (points.Count < 2 || hexRadiusMeters <= 0) return null;
+
+        var path = points.Select(p => (p.Longitude, p.Latitude)).ToList();
+        var cells = HexGrid.CellsAlongPath(path, hexRadiusMeters);
+
+        // Fill interior cells only when the path really loops back on itself.
+        double closureGap = Haversine(
+            points[0].Latitude, points[0].Longitude,
+            points[^1].Latitude, points[^1].Longitude);
+
+        if (fillInterior && closureGap <= LoopClosureMeters)
+        {
+            var loop = BuildTerritoryPolygon(points);
+            if (loop != null)
+                AddInteriorCells(cells, loop, hexRadiusMeters);
+        }
+
+        if (cells.Count == 0) return null;
+
+        var polys = cells
+            .Select(c => (Geometry)_factory.CreatePolygon(
+                _factory.CreateLinearRing(HexGrid.CellRing(c.q, c.r, hexRadiusMeters))))
+            .ToArray();
+
+        var union = _factory.BuildGeometry(polys).Union();
+        return ExtractLargestPolygon(union);
+    }
+
+    // Add every hex cell whose center falls inside the loop polygon.
+    private void AddInteriorCells(
+        HashSet<(long q, long r)> cells, Polygon loop, double hexRadiusMeters)
+    {
+        var env = loop.EnvelopeInternal;
+        var (q0, r0) = HexGrid.CellAt(env.MinX, env.MinY, hexRadiusMeters);
+        var (q1, r1) = HexGrid.CellAt(env.MaxX, env.MaxY, hexRadiusMeters);
+        var (q2, r2) = HexGrid.CellAt(env.MinX, env.MaxY, hexRadiusMeters);
+        var (q3, r3) = HexGrid.CellAt(env.MaxX, env.MinY, hexRadiusMeters);
+
+        long minQ = Math.Min(Math.Min(q0, q1), Math.Min(q2, q3)) - 1;
+        long maxQ = Math.Max(Math.Max(q0, q1), Math.Max(q2, q3)) + 1;
+        long minR = Math.Min(Math.Min(r0, r1), Math.Min(r2, r3)) - 1;
+        long maxR = Math.Max(Math.Max(r0, r1), Math.Max(r2, r3)) + 1;
+
+        if ((maxQ - minQ + 1) * (maxR - minR + 1) > MaxInteriorScanCells) return; // too large; skip fill
+
+        var prepared = NetTopologySuite.Geometries.Prepared.PreparedGeometryFactory.Prepare(loop);
+        for (long q = minQ; q <= maxQ; q++)
+        for (long r = minR; r <= maxR; r++)
+        {
+            var (lng, lat) = HexGrid.CellCenter(q, r, hexRadiusMeters);
+            if (prepared.Contains(_factory.CreatePoint(new Coordinate(lng, lat))))
+                cells.Add((q, r));
+        }
+    }
+
     public double PolygonAreaSqMeters(Polygon polygon)
     {
         var centroid = polygon.Centroid;
         double lat0 = ToRadians(centroid.Y);
         double lon0 = ToRadians(centroid.X);
-        const double R = 6371000;
 
-        var ring = polygon.ExteriorRing.Coordinates;
+        double area = RingAreaSqMeters(polygon.ExteriorRing.Coordinates, lat0, lon0);
+        for (int i = 0; i < polygon.NumInteriorRings; i++)
+            area -= RingAreaSqMeters(polygon.GetInteriorRingN(i).Coordinates, lat0, lon0);
+
+        return Math.Max(0, area);
+    }
+
+    // Shoelace area (m²) of a single ring using a local equirectangular projection.
+    private static double RingAreaSqMeters(Coordinate[] ring, double lat0, double lon0)
+    {
+        const double R = 6371000;
         var projected = new Coordinate[ring.Length];
         for (int i = 0; i < ring.Length; i++)
         {
@@ -105,12 +183,34 @@ public class GeoService : IGeoService
             projected[i] = new Coordinate(x, y);
         }
 
-        // Shoelace formula.
         double area = 0;
         for (int i = 0; i < projected.Length - 1; i++)
             area += projected[i].X * projected[i + 1].Y - projected[i + 1].X * projected[i].Y;
 
         return Math.Abs(area) / 2.0;
+    }
+
+    // Largest single polygon of any geometry (SRID 4326), or null.
+    public Polygon? LargestPolygon(Geometry geometry) => ExtractLargestPolygon(geometry);
+
+    // a − b, returning the largest resulting polygon (repairs invalid geometry). Null if empty.
+    public Polygon? SafeDifference(Geometry a, Geometry b)
+    {
+        try { return ExtractLargestPolygon(a.Difference(b)); }
+        catch { return ExtractLargestPolygon(a.Buffer(0).Difference(b.Buffer(0))); }
+    }
+
+    // Union of many geometries, returning the largest resulting polygon. Null if empty.
+    public Polygon? SafeUnion(IEnumerable<Geometry> geometries)
+    {
+        var arr = geometries.Where(g => g != null && !g.IsEmpty).ToArray();
+        if (arr.Length == 0) return null;
+        try { return ExtractLargestPolygon(_factory.BuildGeometry(arr).Union()); }
+        catch
+        {
+            var repaired = arr.Select(g => g.Buffer(0)).Cast<Geometry>().ToArray();
+            return ExtractLargestPolygon(_factory.BuildGeometry(repaired).Union());
+        }
     }
 
     // Fraction (0..1) of the existing base covered by the challenger loop.

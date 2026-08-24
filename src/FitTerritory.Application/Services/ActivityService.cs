@@ -93,20 +93,32 @@ public class ActivityService : IActivityService
         activity.DurationSeconds = ComputeDurationSeconds(points, activity.StartTime, activity.EndTime.Value);
         activity.IsClosedRoute = IsClosedLoop(points, activity.DistanceMeters, activity.DurationSeconds);
 
+        // Anti-cheat: only human walking/running pace is allowed. Mock points (Draw
+        // testing on a laptop) are exempt so the developer can still try the game.
+        var user = await _db.Users.FindAsync(userId);
+        var reject = CheckSpeed(points, activity.DistanceMeters, activity.DurationSeconds);
+        if (reject != null)
+        {
+            activity.Status = ActivityStatus.Rejected;
+            activity.RejectReason = reject;
+            await _db.SaveChangesAsync();
+            return Build(activity, 0, null, user?.StreakCount ?? 0);
+        }
+
         int earned = (int)(activity.DistanceMeters / 1000.0 * 100);
         if (activity.IsClosedRoute)
             earned += _cfg.ClosedRouteBonus;
 
-        // Phase 2: a valid loop creates a territory (base) owned by the runner.
+        // Any walk of at least the minimum distance claims territory (hex cells
+        // along the path; a closed loop also fills the cells it encloses).
         TerritoryResult? territory = null;
-        if (activity.IsClosedRoute)
+        if (activity.DistanceMeters >= _cfg.MinClaimDistanceMeters)
         {
             territory = await _territories.ProcessLoopAsync(activity, points);
             if (territory != null)
                 earned += territory.BonusPoints;
         }
 
-        var user = await _db.Users.FindAsync(userId);
         if (user != null)
         {
             user.TotalPoints += earned;
@@ -116,7 +128,24 @@ public class ActivityService : IActivityService
         activity.Status = ActivityStatus.Completed;
         await _db.SaveChangesAsync();
 
-        return Build(activity, earned, territory);
+        return Build(activity, earned, territory, user?.StreakCount ?? 0);
+    }
+
+    // Returns a rejection reason if the average speed is implausibly fast for
+    // walking/running (i.e. cycling or driving), or null if the activity is valid.
+    private string? CheckSpeed(IReadOnlyList<ActivityPoint> points, double distance, int duration)
+    {
+        if (points.Count == 0) return null;
+        // Exempt developer test walks drawn on the map (all points flagged mock).
+        if (points.All(p => p.IsMock)) return null;
+        if (duration <= 0 || distance <= 0) return null;
+
+        double avgSpeed = distance / duration; // m/s
+        if (avgSpeed > _cfg.MaxSpeedMps)
+            return $"Average speed {avgSpeed:F1} m/s exceeds the walking/running limit " +
+                   $"of {_cfg.MaxSpeedMps:F0} m/s. Only walking and running count.";
+
+        return null;
     }
 
     // Prefer the span of recorded GPS timestamps; fall back to server times.
@@ -163,6 +192,8 @@ public class ActivityService : IActivityService
         _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
     };
 
-    private static CompleteActivityResponse Build(Activity a, int earned, TerritoryResult? territory = null) =>
-        new(a.Id, a.DistanceMeters, a.DurationSeconds, a.IsClosedRoute, earned, a.Status.ToString(), territory);
+    private static CompleteActivityResponse Build(
+        Activity a, int earned, TerritoryResult? territory = null, int streak = 0) =>
+        new(a.Id, a.DistanceMeters, a.DurationSeconds, a.IsClosedRoute, earned,
+            a.Status.ToString(), territory, streak, a.RejectReason);
 }

@@ -14,6 +14,7 @@ public class TerritoryService : ITerritoryService
     private readonly IAppDbContext _db;
     private readonly IGeoService _geo;
     private readonly INotificationService _notifications;
+    private readonly IReverseGeocoder _geocoder;
     private readonly TerritorySettings _cfg;
     private readonly GeometryFactory _factory =
         NtsGeometryServices.Instance.CreateGeometryFactory(srid: 4326);
@@ -22,22 +23,22 @@ public class TerritoryService : ITerritoryService
         IAppDbContext db,
         IGeoService geo,
         INotificationService notifications,
+        IReverseGeocoder geocoder,
         IOptions<TerritorySettings> cfg)
     {
         _db = db;
         _geo = geo;
         _notifications = notifications;
+        _geocoder = geocoder;
         _cfg = cfg.Value;
     }
 
     public async Task<TerritoryResult?> ProcessLoopAsync(
         Activity activity, IReadOnlyList<ActivityPoint> points)
     {
-        var polygon = _geo.BuildTerritoryPolygon(points);
-        if (polygon == null) return null;
-
-        double areaSqM = _geo.PolygonAreaSqMeters(polygon);
-        if (areaSqM < _cfg.MinAreaSqMeters) return null; // too small to be a base
+        // The cells this walk covers (path ribbon + interior fill for real loops).
+        var claimPoly = _geo.BuildHexTerritory(points, _cfg.HexRadiusMeters, fillInterior: true);
+        if (claimPoly == null) return null;
 
         var challenger = await _db.Users
             .Where(u => u.Id == activity.UserId)
@@ -45,157 +46,163 @@ public class TerritoryService : ITerritoryService
             .FirstOrDefaultAsync();
         var now = DateTime.UtcNow;
 
-        // Find existing bases whose area intersects this loop (ST_Intersects via GiST).
         var candidates = await _db.Territories
-            .Where(t => t.Polygon.Intersects(polygon))
+            .Where(t => t.Polygon.Intersects(claimPoly))
             .Include(t => t.Owner)
             .ToListAsync();
 
-        // Measure how much of each existing base this loop covers.
-        var scored = candidates
-            .Select(t => new { Territory = t, Overlap = _geo.OverlapFraction(polygon, t.Polygon) })
-            .ToList();
+        // Ground the challenger will end up owning (starts as the walked cells).
+        Geometry claim = claimPoly;
 
-        // 1) Capture: a rival's base we cover enough and that isn't on cooldown.
-        var captureTarget = scored
-            .Where(s => s.Territory.OwnerUserId != activity.UserId
-                        && s.Overlap >= _cfg.CaptureOverlapThreshold
-                        && (s.Territory.CooldownUntil == null || s.Territory.CooldownUntil <= now))
-            .OrderByDescending(s => s.Overlap)
-            .FirstOrDefault();
+        var selfBases = new List<Territory>();
+        var fullyCaptured = new List<Territory>();
+        var partiallyCaptured = new List<Territory>();
+        var shared = new List<Territory>();
 
-        if (captureTarget != null)
-            return await CaptureAsync(captureTarget.Territory, captureTarget.Overlap,
-                activity, polygon, areaSqM, challenger?.Username, now);
-
-        // 2) Defend: our own base we re-ran enough to refresh (not a new base).
-        var defendTarget = scored
-            .Where(s => s.Territory.OwnerUserId == activity.UserId
-                        && s.Overlap >= _cfg.DefendOverlapThreshold)
-            .OrderByDescending(s => s.Overlap)
-            .FirstOrDefault();
-
-        if (defendTarget != null)
-            return Defend(defendTarget.Territory, defendTarget.Overlap,
-                activity, polygon, areaSqM, now);
-
-        // 3) Create: fresh ground → a brand-new base owned by the runner.
-        return await CreateAsync(activity, polygon, areaSqM, challenger?.City, now);
-    }
-
-    private async Task<TerritoryResult> CreateAsync(
-        Activity activity, Polygon polygon, double areaSqM, string? city, DateTime now)
-    {
-        var name = await GenerateNameAsync(activity.UserId);
-
-        var territory = new Territory
+        foreach (var t in candidates)
         {
-            Id = Guid.NewGuid(),
-            OwnerUserId = activity.UserId,
-            SourceActivityId = activity.Id,
-            Name = name,
-            Polygon = polygon,
-            AreaSqM = areaSqM,
-            City = city,
-            DistanceBand = Band(activity.DistanceMeters),
-            CapturedAt = now,
-            CooldownUntil = now.AddHours(_cfg.CooldownHours),
-            EnergyPoints = _cfg.StartingEnergy,
-            CaptureCount = 0,
-            Version = 1
-        };
-        _db.Territories.Add(territory);
+            if (t.OwnerUserId == activity.UserId) { selfBases.Add(t); continue; }
+
+            // Co-ownership: the rival's base was claimed moments ago (both out walking
+            // at the same time) → share the ground instead of capturing it.
+            if ((now - t.CapturedAt).TotalSeconds <= _cfg.SharedWindowSeconds)
+            {
+                shared.Add(t);
+                continue; // t stays intact AND the challenger keeps the overlapping cells
+            }
+
+            // Cooldown-protected → cannot take; yield those cells back to the owner.
+            if (t.CooldownUntil != null && t.CooldownUntil > now)
+            {
+                claim = _geo.SafeDifference(claim, t.Polygon) ?? claim;
+                continue;
+            }
+
+            // Take only the portion the challenger actually walked over.
+            var remaining = _geo.SafeDifference(t.Polygon, claimPoly);
+            double remainArea = remaining == null ? 0 : _geo.PolygonAreaSqMeters(remaining);
+            double taken = Math.Max(0, t.AreaSqM - remainArea);
+
+            if (taken < _cfg.MinTransferAreaSqM)
+            {
+                // Barely grazed it → leave the rival's base alone, yield the few cells.
+                claim = _geo.SafeDifference(claim, t.Polygon) ?? claim;
+                continue;
+            }
+
+            if (remaining == null || remainArea < _cfg.MinRemainAreaSqM)
+            {
+                fullyCaptured.Add(t); // whole base taken
+            }
+            else
+            {
+                t.Polygon = remaining;
+                t.AreaSqM = remainArea;
+                t.Version += 1;
+                partiallyCaptured.Add(t);
+            }
+        }
+
+        // Merge the challenger's own overlapping bases + fully-captured rivals into one.
+        var mergeParts = new List<Geometry> { claim };
+        mergeParts.AddRange(selfBases.Select(s => (Geometry)s.Polygon));
+        mergeParts.AddRange(fullyCaptured.Select(f => (Geometry)f.Polygon));
+        var finalPoly = _geo.SafeUnion(mergeParts) ?? claimPoly;
+        double finalArea = _geo.PolygonAreaSqMeters(finalPoly);
+
+        // City comes from where the base actually is, not the user's registration.
+        string? city = await ResolveCityAsync(finalPoly, challenger?.City);
+
+        bool captured = fullyCaptured.Count > 0 || partiallyCaptured.Count > 0;
+
+        // Pick the surviving row: reuse the challenger's largest existing base if any.
+        Territory survivor;
+        string action;
+        int bonus;
+
+        var primarySelf = selfBases.OrderByDescending(s => s.AreaSqM).FirstOrDefault();
+        if (primarySelf != null)
+        {
+            survivor = primarySelf;
+            foreach (var extra in selfBases.Where(s => s.Id != primarySelf.Id))
+                _db.Territories.Remove(extra);
+            action = captured ? "Captured" : "Defended";
+            bonus = captured ? _cfg.CaptureBonus : _cfg.DefendBonus;
+        }
+        else
+        {
+            survivor = new Territory
+            {
+                Id = Guid.NewGuid(),
+                OwnerUserId = activity.UserId,
+                Name = await GenerateNameAsync(activity.UserId),
+                CaptureCount = 0,
+                Version = 1,
+                EnergyPoints = _cfg.StartingEnergy,
+            };
+            _db.Territories.Add(survivor);
+            action = captured ? "Captured" : shared.Count > 0 ? "Shared" : "Created";
+            bonus = captured ? _cfg.CaptureBonus : _cfg.NewBaseBonus;
+        }
+
+        foreach (var f in fullyCaptured) _db.Territories.Remove(f);
+
+        survivor.SourceActivityId = activity.Id;
+        survivor.Polygon = finalPoly;
+        survivor.AreaSqM = finalArea;
+        survivor.City = city;
+        survivor.DistanceBand = Band(activity.DistanceMeters);
+        survivor.CapturedAt = now;
+        survivor.CooldownUntil = now.AddHours(_cfg.CooldownHours);
+        if (captured || action == "Defended") survivor.EnergyPoints += _cfg.EnergyPerCapture;
+        if (captured) survivor.CaptureCount += 1;
+        survivor.Version += 1;
+
+        // Reflect the challenger's current location on their profile/leaderboard city.
+        if (city != null)
+        {
+            var me = await _db.Users.FindAsync(activity.UserId);
+            if (me != null) me.City = city;
+        }
 
         _db.Captures.Add(new Capture
         {
             Id = Guid.NewGuid(),
-            TerritoryId = territory.Id,
+            TerritoryId = survivor.Id,
             PreviousOwnerId = null,
             NewOwnerId = activity.UserId,
             ActivityId = activity.Id,
             OverlapPercentage = 0,
-            Action = "Created",
+            Action = action,
             CapturedAt = now
         });
 
-        return new TerritoryResult(
-            "Created", territory.Id, territory.Name, areaSqM,
-            _cfg.NewBaseBonus, 0, null);
+        foreach (var f in fullyCaptured)
+            await _notifications.NotifyAsync(f.OwnerUserId, "BaseCaptured", "Base captured!",
+                $"{challenger?.Username ?? "A rival"} captured your base \"{f.Name}\".", survivor.Id);
+        foreach (var t in partiallyCaptured)
+            await _notifications.NotifyAsync(t.OwnerUserId, "BasePartiallyCaptured",
+                "Part of your base was taken",
+                $"{challenger?.Username ?? "A rival"} captured part of your base \"{t.Name}\".", t.Id);
+        foreach (var s in shared)
+            await _notifications.NotifyAsync(s.OwnerUserId, "BaseShared", "Base shared!",
+                $"You now share an area with {challenger?.Username ?? "a rival"}.", s.Id);
+
+        string? prevOwnerName = fullyCaptured.FirstOrDefault()?.Owner?.Username
+                                ?? partiallyCaptured.FirstOrDefault()?.Owner?.Username;
+
+        return new TerritoryResult(action, survivor.Id, survivor.Name, finalArea, bonus, 0, prevOwnerName);
     }
 
-    private async Task<TerritoryResult> CaptureAsync(
-        Territory target, double overlap, Activity activity,
-        Polygon polygon, double areaSqM, string? challengerName, DateTime now)
+    private async Task<string?> ResolveCityAsync(Polygon poly, string? fallback)
     {
-        var previousOwnerId = target.OwnerUserId;
-        var previousOwnerName = target.Owner?.Username;
-
-        // Transfer ownership; the base re-forms around the challenger's loop.
-        target.OwnerUserId = activity.UserId;
-        target.SourceActivityId = activity.Id;
-        target.Polygon = polygon;
-        target.AreaSqM = areaSqM;
-        target.DistanceBand = Band(activity.DistanceMeters);
-        target.CapturedAt = now;
-        target.CooldownUntil = now.AddHours(_cfg.CooldownHours);
-        target.EnergyPoints += _cfg.EnergyPerCapture;
-        target.CaptureCount += 1;
-        target.Version += 1; // optimistic-concurrency token guards against races
-
-        _db.Captures.Add(new Capture
+        try
         {
-            Id = Guid.NewGuid(),
-            TerritoryId = target.Id,
-            PreviousOwnerId = previousOwnerId,
-            NewOwnerId = activity.UserId,
-            ActivityId = activity.Id,
-            OverlapPercentage = Math.Round(overlap * 100, 1),
-            Action = "Captured",
-            CapturedAt = now
-        });
-
-        // Tell the previous owner their base was taken.
-        await _notifications.NotifyAsync(
-            previousOwnerId,
-            "BaseCaptured",
-            "Base captured!",
-            $"{challengerName ?? "A rival"} captured your base \"{target.Name}\".",
-            target.Id);
-
-        return new TerritoryResult(
-            "Captured", target.Id, target.Name, areaSqM,
-            _cfg.CaptureBonus, Math.Round(overlap * 100, 1), previousOwnerName);
-    }
-
-    private TerritoryResult Defend(
-        Territory target, double overlap, Activity activity,
-        Polygon polygon, double areaSqM, DateTime now)
-    {
-        // Refresh the base with the new loop and extend its protection.
-        target.SourceActivityId = activity.Id;
-        target.Polygon = polygon;
-        target.AreaSqM = areaSqM;
-        target.DistanceBand = Band(activity.DistanceMeters);
-        target.CapturedAt = now;
-        target.CooldownUntil = now.AddHours(_cfg.CooldownHours);
-        target.EnergyPoints += _cfg.EnergyPerCapture;
-        target.Version += 1;
-
-        _db.Captures.Add(new Capture
-        {
-            Id = Guid.NewGuid(),
-            TerritoryId = target.Id,
-            PreviousOwnerId = activity.UserId,
-            NewOwnerId = activity.UserId,
-            ActivityId = activity.Id,
-            OverlapPercentage = Math.Round(overlap * 100, 1),
-            Action = "Defended",
-            CapturedAt = now
-        });
-
-        return new TerritoryResult(
-            "Defended", target.Id, target.Name, areaSqM,
-            _cfg.DefendBonus, Math.Round(overlap * 100, 1), null);
+            var c = poly.Centroid;
+            var city = await _geocoder.CityAsync(c.Y, c.X);
+            return string.IsNullOrWhiteSpace(city) ? fallback : city;
+        }
+        catch { return fallback; }
     }
 
     public async Task<IReadOnlyList<TerritorySummary>> GetMineAsync(Guid userId)
@@ -262,10 +269,13 @@ public class TerritoryService : ITerritoryService
     private TerritorySummary ToSummary(Territory t)
     {
         var c = t.Polygon.Centroid;
+        var boundary = t.Polygon.ExteriorRing.Coordinates
+            .Select(coord => new[] { coord.X, coord.Y }) // [lng, lat]
+            .ToList();
         return new TerritorySummary(
             t.Id, t.Name, t.OwnerUserId, t.Owner?.Username,
             Math.Round(t.AreaSqM, 1), t.DistanceBand, t.City,
-            c.Y, c.X, t.CapturedAt, t.CaptureCount);
+            c.Y, c.X, t.CapturedAt, t.CaptureCount, boundary);
     }
 
     private async Task<string> GenerateNameAsync(Guid userId)

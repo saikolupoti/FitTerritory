@@ -1,0 +1,78 @@
+// Thin wrapper over the FitTerritory REST API.
+// Base URL points at the local ASP.NET Core API. Change if your port differs.
+const BASE = 'http://localhost:5240/api';
+
+const TOKEN_KEY = 'ft_token';
+
+export function getToken() {
+  return localStorage.getItem(TOKEN_KEY);
+}
+export function setToken(t) {
+  if (t) localStorage.setItem(TOKEN_KEY, t);
+  else localStorage.removeItem(TOKEN_KEY);
+}
+
+async function request(path, { method = 'GET', body, auth = true } = {}) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (auth) {
+    const t = getToken();
+    if (t) headers['Authorization'] = `Bearer ${t}`;
+  }
+
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  if (res.status === 204) return null;
+
+  const text = await res.text();
+  const data = text ? safeParse(text) : null;
+
+  if (!res.ok) {
+    const msg = (data && (data.message || data.error || data.title)) || text || `HTTP ${res.status}`;
+    throw new Error(msg);
+  }
+  return data;
+}
+
+function safeParse(t) {
+  try { return JSON.parse(t); } catch { return t; }
+}
+
+export const api = {
+  // ---- Auth ----
+  register: (payload) => request('/auth/register', { method: 'POST', body: payload, auth: false }),
+  login: (payload) => request('/auth/login', { method: 'POST', body: payload, auth: false }),
+  me: () => request('/auth/me'),
+
+  // ---- Activities ----
+  startActivity: (activityType) =>
+    request('/activities/start', { method: 'POST', body: { activityType } }),
+  uploadPoints: (activityId, points) =>
+    request(`/activities/${activityId}/points`, { method: 'POST', body: { points } }),
+  completeActivity: (activityId) =>
+    request(`/activities/${activityId}/complete`, { method: 'POST' }),
+
+  // ---- Territories ----
+  myTerritories: () => request('/territories/mine'),
+  nearbyTerritories: (lat, lng, radius = 2000) =>
+    request(`/territories/nearby?lat=${lat}&lng=${lng}&radius=${radius}`),
+  territory: (id) => request(`/territories/${id}`),
+  territoryHistory: (id) => request(`/territories/${id}/history`),
+
+  // ---- Leaderboard ----
+  leaderboard: (metric = 'points', scope = 'global', city, limit = 20) => {
+    const q = new URLSearchParams({ metric, scope, limit: String(limit) });
+    if (city) q.set('city', city);
+    return request(`/leaderboard?${q.toString()}`);
+  },
+
+  // ---- Notifications ----
+  notifications: (unreadOnly = false) =>
+    request(`/notifications?unreadOnly=${unreadOnly}`),
+  markRead: (id) => request(`/notifications/${id}/read`, { method: 'PUT' }),
+  markAllRead: () => request('/notifications/read-all', { method: 'PUT' }),
+};
