@@ -158,14 +158,33 @@ export default function MyBases() {
           )}
           <div className="walk-grid">
             {walks.map((w) => (
-              <button key={w.id} className="walk-card" onClick={() => setDetail(w)}>
-                <RouteThumb coords={w.route} size={150} height={110} stroke={3} closeLoop={w.isClosedRoute} />
-                <div className="walk-meta">
-                  <b>{(w.distanceMeters / 1000).toFixed(2)} km</b>
-                  <span className="muted">{w.activityType === 1 ? '🏃 Run' : '🚶 Walk'} · {fmtTime(w.durationSeconds)}</span>
-                  <span className="muted" style={{ fontSize: 12 }}>{fmtDate(w.endTime || w.startTime).split(',')[0]}</span>
+              <div
+                key={w.id}
+                className="panel walk-row"
+                onClick={() => setDetail(w)}
+                style={{ cursor: 'pointer' }}
+                title="View walk"
+              >
+                <div className="walk-thumb">
+                  <RouteThumb coords={w.route} size={96} height={96} stroke={3} closeLoop={w.isClosedRoute} />
                 </div>
-              </button>
+                <div className="grow stack" style={{ gap: 8 }}>
+                  <div className="row">
+                    <b className="grow" style={{ fontSize: 15 }}>
+                      {w.activityType === 1 ? '🏃 Run' : '🚶 Walk'}
+                    </b>
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      {fmtDate(w.endTime || w.startTime).split(',')[0]}
+                    </span>
+                  </div>
+                  <div className="row" style={{ gap: 16 }}>
+                    <div className="stat"><b>{(w.distanceMeters / 1000).toFixed(2)}</b><span>km</span></div>
+                    <div className="stat"><b>{fmtTime(w.durationSeconds)}</b><span>time</span></div>
+                    <div className="stat"><b>{fmtPace(w.durationSeconds, w.distanceMeters)}</b><span>pace</span></div>
+                    <div className="stat"><b>{w.isClosedRoute ? 'Yes' : 'No'}</b><span>loop</span></div>
+                  </div>
+                </div>
+              </div>
             ))}
           </div>
         </>

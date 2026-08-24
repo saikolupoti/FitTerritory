@@ -420,14 +420,10 @@ button.record .rec-dot {
 .tab.active { background: var(--orange); color: #fff; border-color: var(--orange); }
 
 /* ---------- Walk history grid ---------- */
-.walk-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
-.walk-card {
-  background: #fff; border: 1px solid var(--line); border-radius: 16px;
-  padding: 10px; text-align: left; display: flex; flex-direction: column;
-  gap: 8px; box-shadow: 0 4px 12px rgba(15,23,42,.05);
-}
-.walk-card .walk-meta { display: flex; flex-direction: column; gap: 2px; }
-.walk-card .walk-meta b { font-size: 15px; }
+.walk-grid { display: flex; flex-direction: column; gap: 12px; }
+.walk-row { display: flex; align-items: center; gap: 14px; text-align: left; }
+.walk-thumb { flex: 0 0 auto; border-radius: 12px; overflow: hidden; background: #f1f5f9; }
+.walk-row .stat b { font-size: 18px; }
 
 /* ---------- Territory owner popup ---------- */
 .terr-pop { font-size: 13px; line-height: 1.4; }
