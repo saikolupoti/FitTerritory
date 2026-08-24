@@ -6,10 +6,16 @@ using FitTerritory.Application.Interfaces;
 using FitTerritory.Application.Services;
 using FitTerritory.Infrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Hosting platforms (Render, Railway, etc.) inject the port to listen on via $PORT.
+var port = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrWhiteSpace(port))
+    builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 
 // Bind settings
 builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection("Jwt"));
@@ -32,13 +38,19 @@ builder.Services.AddHttpClient<IReverseGeocoder, ReverseGeocoder>(c =>
 builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
-// Allow the local web app (Vite dev server) to call the API from the browser.
+// Allow the local web app to call the API from the browser. In Development we
+// accept any origin so the app also works from a phone at the laptop's LAN IP
+// (JWT is sent in the Authorization header, so no credentials/cookies needed).
 const string WebCors = "web";
 builder.Services.AddCors(options =>
-    options.AddPolicy(WebCors, policy => policy
-        .WithOrigins("http://localhost:5173", "http://127.0.0.1:5173")
-        .AllowAnyHeader()
-        .AllowAnyMethod()));
+    options.AddPolicy(WebCors, policy =>
+    {
+        if (builder.Environment.IsDevelopment())
+            policy.SetIsOriginAllowed(_ => true).AllowAnyHeader().AllowAnyMethod();
+        else
+            policy.WithOrigins("http://localhost:5173", "http://127.0.0.1:5173")
+                  .AllowAnyHeader().AllowAnyMethod();
+    }));
 
 // JWT authentication
 var jwt = builder.Configuration.GetSection("Jwt").Get<JwtSettings>()!;
@@ -62,6 +74,15 @@ builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
+// Apply any pending EF Core migrations on startup so a fresh cloud database
+// (and its PostGIS extension) is created automatically on first deploy.
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider
+        .GetRequiredService<FitTerritory.Infrastructure.Data.AppDbContext>();
+    db.Database.Migrate();
+}
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
@@ -73,9 +94,17 @@ app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 app.UseCors(WebCors);
 
+// Serve the compiled React app (copied into wwwroot) from the same origin as the
+// API, so no CORS or separate frontend host is needed in production.
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+
+// Client-side routes (e.g. /record, /bases) fall back to the SPA entry point.
+app.MapFallbackToFile("index.html");
 
 app.Run();

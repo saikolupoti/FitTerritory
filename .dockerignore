@@ -1,0 +1,11 @@
+# Keep the Docker build context small and reproducible.
+**/bin
+**/obj
+frontend/node_modules
+frontend/dist
+.git
+.gitignore
+*.md
+.vs
+.vscode
+COMMIT_MSG.tmp

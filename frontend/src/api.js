@@ -1,6 +1,7 @@
 // Thin wrapper over the FitTerritory REST API.
-// Base URL points at the local ASP.NET Core API. Change if your port differs.
-const BASE = 'http://localhost:5240/api';
+// Same-origin '/api': in production the .NET app serves this SPA and the API
+// together; in local dev, Vite proxies '/api' to the API (see vite.config.js).
+const BASE = '/api';
 
 const TOKEN_KEY = 'ft_token';
 
