@@ -23,6 +23,12 @@ COPY --from=build /app/publish ./
 # The compiled SPA is served as static files by the API (same origin, no CORS).
 COPY --from=frontend /fe/dist ./wwwroot
 ENV ASPNETCORE_ENVIRONMENT=Production
+# Disable config reload-on-change: the native inotify file watcher .NET attaches
+# to appsettings.json can segfault (exit 139) in some container kernels. We never
+# hot-edit config in a container, so turn it off; also force the managed polling
+# watcher as a belt-and-suspenders fallback for any other file watching.
+ENV DOTNET_hostBuilder__reloadConfigOnChange=false
+ENV DOTNET_USE_POLLING_FILE_WATCHER=true
 # Render (and most PaaS) inject the listening port via $PORT; Program.cs honors it.
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "FitTerritory.Api.dll"]
