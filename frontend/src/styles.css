@@ -434,3 +434,6 @@ button.record .rec-dot {
 .terr-pop b { font-size: 14px; }
 .terr-pop .mine { color: #15803d; font-weight: 700; }
 .terr-pop .rival { color: #b91c1c; font-weight: 700; }
+
+.base-open { border-radius: 10px; transition: background .12s; }
+.base-open:hover { background: rgba(252,76,2,.06); }

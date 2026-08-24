@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import RouteThumb from '../components/RouteThumb';
 
@@ -18,6 +19,7 @@ function fmtPace(sec, meters) {
 }
 
 export default function MyBases() {
+  const nav = useNavigate();
   const [tab, setTab] = useState('bases');
 
   const [bases, setBases] = useState([]);
@@ -103,9 +105,14 @@ export default function MyBases() {
           )}
           {bases.map((b) => (
             <div key={b.id} className="panel stack" style={{ gap: 10 }}>
-              <div className="row">
+              <div
+                className="row base-open"
+                onClick={() => nav('/map', { state: { focus: { id: b.id, lat: b.centerLat, lng: b.centerLng } } })}
+                style={{ cursor: 'pointer' }}
+                title="View on map"
+              >
                 <div className="grow">
-                  <b>{b.name}</b>
+                  <b>{b.name} <span className="muted" style={{ fontWeight: 400, fontSize: 12 }}>· view on map ›</span></b>
                   <div className="muted" style={{ fontSize: 13 }}>
                     {b.city || 'Unknown city'} · {b.distanceBand} km band
                   </div>

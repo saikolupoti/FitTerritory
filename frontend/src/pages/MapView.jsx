@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import maplibregl from 'maplibre-gl';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
@@ -6,6 +7,8 @@ import { OSM_STYLE, DEFAULT_CENTER, territoriesToGeoJSON, addTerritoryLayers, at
 
 export default function MapView() {
   const { user } = useAuth();
+  const location = useLocation();
+  const focus = location.state?.focus; // { id, lat, lng } when opened from a base card
   const mapRef = useRef(null);
   const containerRef = useRef(null);
   const [nearby, setNearby] = useState([]);
@@ -35,12 +38,6 @@ export default function MapView() {
     map.on('load', () => {
       map.resize();
       setTimeout(() => { try { geolocate.trigger(); } catch { /* ignore */ } }, 400);
-      // Explicitly fetch + fly to the user's real position (more reliable than trigger alone).
-      navigator.geolocation?.getCurrentPosition(
-        (pos) => map.flyTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: 16, essential: true }),
-        (e) => setErr(`Couldn't get your location (${e.message}). Click the 🔒 in the address bar → allow location, then Refresh.`),
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
-      );
       addTerritoryLayers(map);
       attachTerritoryPopup(map, maplibregl.Popup);
       load();
@@ -54,18 +51,46 @@ export default function MapView() {
   async function load() {
     const map = mapRef.current;
     if (!map) return;
-    const c = map.getCenter();
     try {
-      const [mine, near] = await Promise.all([
-        api.myTerritories().catch(() => []),
-        api.nearbyTerritories(c.lat, c.lng, 4000).catch(() => []),
-      ]);
+      const mine = await api.myTerritories().catch(() => []);
+
+      // Query "nearby" around the focused base, the user's real location, or
+      // their first base — not the map's default center.
+      let center = map.getCenter();
+      if (focus) {
+        center = { lat: focus.lat, lng: focus.lng };
+      } else if (mine && mine.length) {
+        center = { lat: mine[0].centerLat, lng: mine[0].centerLng };
+      } else {
+        const gps = await new Promise((resolve) =>
+          navigator.geolocation?.getCurrentPosition(
+            (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+            () => resolve(null),
+            { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+          ) ?? resolve(null));
+        if (gps) center = gps;
+      }
+
+      const near = await api.nearbyTerritories(center.lat, center.lng, 5000).catch(() => []);
+
       const byId = new Map();
       (near || []).forEach((t) => byId.set(t.id, t));
       (mine || []).forEach((t) => byId.set(t.id, t));
       const all = [...byId.values()];
       map.getSource('territories')?.setData(territoriesToGeoJSON(all, user?.userId));
       setNearby(near || []);
+
+      // Make sure the user actually sees the right base(s).
+      if (focus) {
+        map.flyTo({ center: [focus.lng, focus.lat], zoom: 16, essential: true });
+      } else if (mine && mine.length) {
+        const b = new maplibregl.LngLatBounds();
+        let any = false;
+        mine.forEach((t) => (t.boundary || []).forEach((c) => { b.extend(c); any = true; }));
+        if (any) map.fitBounds(b, { padding: 70, maxZoom: 16, duration: 700 });
+      } else {
+        map.flyTo({ center: [center.lng, center.lat], zoom: 15, essential: true });
+      }
     } catch (ex) {
       setErr(ex.message);
     }
