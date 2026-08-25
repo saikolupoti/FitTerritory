@@ -11,4 +11,5 @@ public record CompleteActivityResponse(
     string Status,
     TerritoryResult? Territory = null,
     int StreakCount = 0,
-    string? RejectReason = null);
+    string? RejectReason = null,
+    string? Note = null);

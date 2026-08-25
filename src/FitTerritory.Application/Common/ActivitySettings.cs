@@ -15,6 +15,15 @@ public class ActivitySettings
     // ~8 m/s ≈ 29 km/h: above a sprint, so it rejects cycling/driving.
     public double MaxSpeedMps { get; set; } = 8;
 
+    // Anti-cheat vehicle detection. A human on foot (walk OR run) never sustains
+    // more than the run ceiling; above it means a bike/car. We keep the foot part
+    // of a route and trim the vehicle tail (e.g. the user forgot to stop the timer
+    // and rode home). VehicleSpeedMps is the sustained ceiling; SpeedWindowSeconds
+    // is the rolling window used so a single GPS spike or a short downhill sprint
+    // is forgiven. ~6.5 m/s ≈ 23 km/h — just above elite running.
+    public double VehicleSpeedMps { get; set; } = 6.5;
+    public double SpeedWindowSeconds { get; set; } = 25;
+
     // Server-side GPS cleaning: drop readings whose reported accuracy is worse
     // than this (m), and drop teleport outliers implying speed above the jump
     // limit (m/s). Mock (Draw) points are never cleaned.

@@ -88,6 +88,11 @@ public class ActivityService : IActivityService
         // Backstop GPS cleaning (client already smooths, this catches the rest).
         var points = CleanPoints(rawPoints);
 
+        // Anti-cheat: keep the walk/run portion and trim any vehicle tail (e.g.
+        // the user forgot to stop the timer and biked home). Foot movement — walk
+        // or run, or a mix of both — is kept; sustained vehicle speed is dropped.
+        points = TrimVehicleTail(points, out double trimmedMeters, out bool wasTrimmed);
+
         activity.EndTime = DateTime.UtcNow;
         activity.RouteLine = _geo.BuildLineString(points);
         activity.DistanceMeters = _geo.TotalDistanceMeters(points);
@@ -95,6 +100,10 @@ public class ActivityService : IActivityService
         // uploaded well after recording, so server start/end time is unreliable).
         activity.DurationSeconds = ComputeDurationSeconds(points, activity.StartTime, activity.EndTime.Value);
         activity.IsClosedRoute = IsClosedLoop(points, activity.DistanceMeters, activity.DurationSeconds);
+
+        string? note = wasTrimmed
+            ? $"About {trimmedMeters / 1000.0:F2} km looked like vehicle travel and wasn't counted — only your walk/run earns a base."
+            : null;
 
         // Anti-cheat: only human walking/running pace is allowed. Mock points (Draw
         // testing on a laptop) are exempt so the developer can still try the game.
@@ -105,7 +114,7 @@ public class ActivityService : IActivityService
             activity.Status = ActivityStatus.Rejected;
             activity.RejectReason = reject;
             await _db.SaveChangesAsync();
-            return Build(activity, 0, null, user?.StreakCount ?? 0);
+            return Build(activity, 0, null, user?.StreakCount ?? 0, note);
         }
 
         int earned = (int)(activity.DistanceMeters / 1000.0 * 100);
@@ -131,7 +140,7 @@ public class ActivityService : IActivityService
         activity.Status = ActivityStatus.Completed;
         await _db.SaveChangesAsync();
 
-        return Build(activity, earned, territory, user?.StreakCount ?? 0);
+        return Build(activity, earned, territory, user?.StreakCount ?? 0, note);
     }
 
     public async Task<IReadOnlyList<ActivityHistoryItem>> GetMineAsync(Guid userId, int limit = 50)
@@ -200,6 +209,69 @@ public class ActivityService : IActivityService
         return kept.Count >= 2 ? kept : points;
     }
 
+    // Anti-cheat trim: separate the human (walk/run) portion of a route from a
+    // vehicle tail. Real feet — walking or running or a mix — never sustain more
+    // than VehicleSpeedMps; if the user rides a bike/car (often because they
+    // forgot to stop the timer), the ride is cut off and only the foot portion
+    // before it is kept. Uses a rolling time window so a single GPS spike or a
+    // brief downhill sprint is forgiven. Mock (Draw) walks are never trimmed.
+    private List<ActivityPoint> TrimVehicleTail(
+        List<ActivityPoint> pts, out double trimmedMeters, out bool trimmed)
+    {
+        trimmedMeters = 0;
+        trimmed = false;
+        if (pts.Count < 4 || pts.All(p => p.IsMock)) return pts;
+
+        double ceiling = _cfg.VehicleSpeedMps;
+        double window = _cfg.SpeedWindowSeconds;
+        int n = pts.Count;
+
+        int onset = -1;
+        for (int i = 1; i < n; i++)
+        {
+            // Grow a trailing window of ~SpeedWindowSeconds ending at point i.
+            int j = i;
+            while (j > 0 && (pts[i].RecordedAt - pts[j - 1].RecordedAt).TotalSeconds <= window)
+                j--;
+
+            double dt = (pts[i].RecordedAt - pts[j].RecordedAt).TotalSeconds;
+            if (dt < 5) continue; // too short a window to judge speed reliably
+
+            double windowSpeed = PathDistance(pts, j, i) / dt;
+            if (windowSpeed <= ceiling) continue;
+
+            // Confirm it's a sustained ride, not a momentary blip: the remainder
+            // of the route from the window start must average vehicle-ish speed.
+            double remDt = (pts[n - 1].RecordedAt - pts[j].RecordedAt).TotalSeconds;
+            if (remDt <= 0) continue;
+            double remSpeed = PathDistance(pts, j, n - 1) / remDt;
+            if (remSpeed <= ceiling * 0.6) continue;
+
+            onset = j; // window start = last foot position before the ride
+            break;
+        }
+
+        // onset <= 0 means either no vehicle stretch, or the whole activity was a
+        // ride from the start — the latter is caught by the average-speed check.
+        if (onset <= 0) return pts;
+
+        trimmedMeters = PathDistance(pts, onset, n - 1);
+        var kept = pts.Take(onset + 1).ToList();
+        if (kept.Count < 2) return pts; // nothing meaningful left; let speed check decide
+
+        trimmed = true;
+        return kept;
+    }
+
+    // Cumulative great-circle distance (m) along points[from..to] inclusive.
+    private double PathDistance(IReadOnlyList<ActivityPoint> pts, int from, int to)
+    {
+        double d = 0;
+        for (int i = from + 1; i <= to; i++)
+            d += _geo.Haversine(pts[i - 1].Latitude, pts[i - 1].Longitude, pts[i].Latitude, pts[i].Longitude);
+        return d;
+    }
+
     // Returns a rejection reason if the average speed is implausibly fast for
     // walking/running (i.e. cycling or driving), or null if the activity is valid.
     private string? CheckSpeed(IReadOnlyList<ActivityPoint> points, double distance, int duration)
@@ -262,7 +334,7 @@ public class ActivityService : IActivityService
     };
 
     private static CompleteActivityResponse Build(
-        Activity a, int earned, TerritoryResult? territory = null, int streak = 0) =>
+        Activity a, int earned, TerritoryResult? territory = null, int streak = 0, string? note = null) =>
         new(a.Id, a.DistanceMeters, a.DurationSeconds, a.IsClosedRoute, earned,
-            a.Status.ToString(), territory, streak, a.RejectReason);
+            a.Status.ToString(), territory, streak, a.RejectReason, note);
 }

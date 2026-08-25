@@ -55,6 +55,7 @@ export default function Record() {
   const [skipped, setSkipped] = useState(0);
   const [err, setErr] = useState('');
   const [elapsed, setElapsed] = useState(0);
+  const [vehicleWarn, setVehicleWarn] = useState(false);
   const startTimeRef = useRef(0);
 
   // Live distance from GPS points (meters).
@@ -62,6 +63,20 @@ export default function Record() {
     () => pathMeters(livePoints.map((p) => [p.lng, p.lat])),
     [livePoints]
   );
+
+  // Live anti-cheat hint: if the recent ~25s of movement is faster than a human
+  // can run (~6.5 m/s), we flag it so the user knows a vehicle won't earn a base.
+  useEffect(() => {
+    if (mode !== 'live' || livePoints.length < 3) { setVehicleWarn(false); return; }
+    const now = new Date(livePoints[livePoints.length - 1].ts).getTime();
+    const windowMs = 25000, ceiling = 6.5; // m/s
+    let start = livePoints.length - 1;
+    while (start > 0 && now - new Date(livePoints[start - 1].ts).getTime() <= windowMs) start--;
+    const dt = (now - new Date(livePoints[start].ts).getTime()) / 1000;
+    if (dt < 5) { setVehicleWarn(false); return; }
+    const coords = livePoints.slice(start).map((p) => [p.lng, p.lat]);
+    setVehicleWarn(pathMeters(coords) / dt > ceiling);
+  }, [livePoints, mode]);
 
   // Ticking timer while live-recording.
   useEffect(() => {
@@ -341,6 +356,12 @@ export default function Record() {
         </div>
       )}
 
+      {mode === 'live' && vehicleWarn && (
+        <div className="panel error" style={{ fontSize: 13 }}>
+          🚲 You're moving too fast for a walk/run. Vehicle distance won't earn a base — slow down to keep claiming ground.
+        </div>
+      )}
+
       {result && (
         <div className="result-overlay" onClick={() => setResult(null)}>
           <div className="result-modal stack" style={{ gap: 12 }} onClick={(e) => e.stopPropagation()}>
@@ -379,6 +400,9 @@ export default function Record() {
                 </div>
                 {result.territory?.previousOwnerUsername && (
                   <div className="ok">🏴 Captured from {result.territory.previousOwnerUsername}!</div>
+                )}
+                {result.note && (
+                  <div className="panel muted" style={{ fontSize: 13 }}>🚲 {result.note}</div>
                 )}
               </>
             )}
