@@ -7,5 +7,6 @@ public interface IAuthService
     Task<AuthResponse> RegisterAsync(RegisterRequest request);
     Task<AuthResponse> LoginAsync(LoginRequest request);
     Task<ProfileResponse> GetProfileAsync(Guid userId);
+    Task<ProfileResponse> UpdateProfileAsync(Guid userId, UpdateProfileRequest request);
     Task UpdateDeviceTokenAsync(Guid userId, string deviceToken);
 }

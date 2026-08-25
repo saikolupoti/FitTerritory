@@ -47,10 +47,19 @@ export function AuthProvider({ children }) {
     setUser(null);
   }
 
+  // Merge a partial update into the cached user (e.g. after editing the profile).
+  function updateUser(patch) {
+    setUser((prev) => {
+      const next = { ...(prev || {}), ...patch };
+      localStorage.setItem(USER_KEY, JSON.stringify(next));
+      return next;
+    });
+  }
+
   const isAuthed = !!getToken() && !!user;
 
   return (
-    <AuthContext.Provider value={{ user, ready, isAuthed, login, register, logout }}>
+    <AuthContext.Provider value={{ user, ready, isAuthed, login, register, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   );

@@ -10,6 +10,7 @@ import MapView from './pages/MapView.jsx';
 import Record from './pages/Record.jsx';
 import MyBases from './pages/MyBases.jsx';
 import Notifications from './pages/Notifications.jsx';
+import Profile from './pages/Profile.jsx';
 
 function RequireAuth({ children }) {
   const { isAuthed } = useAuth();
@@ -45,6 +46,10 @@ function Shell({ children }) {
         <div className="brand">Fit<span>Territory</span></div>
         <div className="user">
           <span className="who">{user?.username}</span>
+          <NavLink to="/alerts" className="ghost topbar-alerts" title="Alerts" aria-label="Alerts">
+            <span className="ico">🔔</span>
+            {unread > 0 && <span className="badge">{unread}</span>}
+          </NavLink>
           <button
             className="ghost theme-toggle"
             onClick={cycle}
@@ -73,9 +78,8 @@ function Shell({ children }) {
         <NavLink to="/bases" className={({ isActive }) => isActive ? 'active' : ''}>
           <span className="ico">🏰</span>Bases
         </NavLink>
-        <NavLink to="/alerts" className={({ isActive }) => isActive ? 'active' : ''}>
-          {unread > 0 && <span className="badge">{unread}</span>}
-          <span className="ico">🔔</span>Alerts
+        <NavLink to="/profile" className={({ isActive }) => isActive ? 'active' : ''}>
+          <span className="ico">👤</span>Profile
         </NavLink>
       </nav>
     </div>
@@ -92,6 +96,7 @@ export default function App() {
       <Route path="/map" element={<RequireAuth><Shell><MapView /></Shell></RequireAuth>} />
       <Route path="/record" element={<RequireAuth><Shell><Record /></Shell></RequireAuth>} />
       <Route path="/bases" element={<RequireAuth><Shell><MyBases /></Shell></RequireAuth>} />
+      <Route path="/profile" element={<RequireAuth><Shell><Profile /></Shell></RequireAuth>} />
       <Route path="/alerts" element={<RequireAuth><Shell><Notifications /></Shell></RequireAuth>} />
 
       <Route path="*" element={<Navigate to="/" replace />} />

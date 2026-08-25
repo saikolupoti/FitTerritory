@@ -437,6 +437,69 @@ button.record .rec-dot {
 /* ---------- Theme toggle button ---------- */
 .theme-toggle { font-size: 16px; padding: 8px 10px; line-height: 1; }
 
+/* ---------- Topbar alerts bell ---------- */
+.topbar-alerts {
+  position: relative; display: inline-flex; align-items: center;
+  padding: 8px 10px; border-radius: 999px; text-decoration: none;
+  color: var(--muted); line-height: 1;
+}
+.topbar-alerts:hover { background: rgba(0,0,0,.05); text-decoration: none; }
+.topbar-alerts .ico { font-size: 17px; }
+.topbar-alerts.active { color: var(--orange); }
+.topbar-alerts .badge {
+  position: absolute; top: 0; right: 2px;
+  background: var(--red); color: #fff;
+  border-radius: 999px; font-size: 10px; font-weight: 800;
+  padding: 1px 5px; box-shadow: 0 0 0 2px #fff;
+}
+
+/* ---------- Profile page ---------- */
+.profile-avatar {
+  position: relative;
+  width: 64px; height: 64px; flex: none;
+  border-radius: 50%; padding: 0;
+  display: grid; place-items: center;
+  font-size: 28px; font-weight: 900; color: #fff;
+  box-shadow: var(--shadow-md);
+}
+.profile-avatar-edit {
+  position: absolute; bottom: -2px; right: -2px;
+  width: 22px; height: 22px; border-radius: 50%;
+  background: var(--card); color: var(--ink);
+  border: 1px solid var(--line);
+  display: grid; place-items: center; font-size: 11px;
+}
+.avatar-picker { border-top: 1px solid var(--line); padding-top: 12px; }
+.emoji-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.emoji-opt {
+  width: 40px; height: 40px; border-radius: 12px; padding: 0;
+  background: var(--card-2); color: var(--ink);
+  border: 1px solid var(--line); font-size: 20px;
+  box-shadow: none;
+}
+.emoji-opt.active { border-color: var(--orange); background: rgba(252,76,2,.10); }
+.emoji-opt:hover { background: var(--card-2); }
+.emoji-opt.active:hover { background: rgba(252,76,2,.10); }
+.color-opt {
+  width: 32px; height: 32px; border-radius: 50%; padding: 0;
+  border: 2px solid transparent; box-shadow: var(--shadow-sm);
+}
+.color-opt.active { border-color: var(--ink); }
+.prof-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 14px;
+}
+.prof-row:last-child { border-bottom: none; }
+.theme-seg { display: flex; gap: 6px; }
+.theme-seg button {
+  flex: 1; background: var(--card-2); color: var(--muted);
+  border: 1px solid var(--line); box-shadow: none;
+  padding: 10px; font-size: 13px; border-radius: 12px;
+}
+.theme-seg button.active { background: var(--orange); color: #fff; border-color: var(--orange); }
+.theme-seg button:hover { background: var(--card-2); }
+.theme-seg button.active:hover { background: var(--orange); }
+
 /* =========================================================
    Dark theme — activated by <html data-theme="dark">.
    Additive only: overrides variables + hardcoded-white
@@ -493,6 +556,8 @@ button.record .rec-dot {
 
 /* White rings around badges / FAB read as dark-surface rings */
 [data-theme="dark"] .bottomnav .badge { box-shadow: 0 0 0 2px var(--card); }
+[data-theme="dark"] .topbar-alerts .badge { box-shadow: 0 0 0 2px var(--card); }
+[data-theme="dark"] .topbar-alerts:hover { background: rgba(255,255,255,.08); }
 [data-theme="dark"] .bottomnav a.record-tab .rec-fab { border-color: var(--card); }
 
 /* Route thumbnail tuned for dark cards */

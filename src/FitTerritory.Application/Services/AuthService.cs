@@ -57,10 +57,37 @@ public class AuthService : IAuthService
         var user = await _db.Users.FindAsync(userId)
                    ?? throw new InvalidOperationException("User not found.");
 
-        return new ProfileResponse(
-            user.Id, user.Username, user.City,
-            user.TotalPoints, user.StreakCount, user.LastActivityDate);
+        return ToProfile(user);
     }
+
+    public async Task<ProfileResponse> UpdateProfileAsync(Guid userId, UpdateProfileRequest request)
+    {
+        var user = await _db.Users.FindAsync(userId)
+                   ?? throw new InvalidOperationException("User not found.");
+
+        if (request.Username is not null)
+        {
+            var name = request.Username.Trim();
+            if (name.Length < 2)
+                throw new InvalidOperationException("Display name must be at least 2 characters.");
+            if (name.Length > 40)
+                throw new InvalidOperationException("Display name is too long (max 40).");
+            user.Username = name;
+        }
+
+        if (request.City is not null)
+        {
+            var city = request.City.Trim();
+            user.City = string.IsNullOrEmpty(city) ? null : city;
+        }
+
+        await _db.SaveChangesAsync();
+        return ToProfile(user);
+    }
+
+    private static ProfileResponse ToProfile(User user) => new(
+        user.Id, user.Username, user.Email, user.City,
+        user.TotalPoints, user.StreakCount, user.LastActivityDate, user.CreatedAt);
 
     public async Task UpdateDeviceTokenAsync(Guid userId, string deviceToken)
     {
