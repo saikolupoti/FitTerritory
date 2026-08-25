@@ -5,8 +5,9 @@ import { api } from '../api';
 import { useAuth } from '../auth.jsx';
 import { createGpsTracker } from '../gpsFilter';
 import RouteThumb from '../components/RouteThumb';
+import { useTheme } from '../theme.jsx';
 import {
-  OSM_STYLE, DEFAULT_CENTER, territoriesToGeoJSON,
+  basemapStyle, applyBasemap, DEFAULT_CENTER, territoriesToGeoJSON,
   addTerritoryLayers, addRouteLayers, setRouteData, clearRoute, attachTerritoryPopup,
 } from '../mapConfig';
 
@@ -37,6 +38,7 @@ function fmtPace(sec, meters) {
 
 export default function Record() {
   const { user } = useAuth();
+  const { effective } = useTheme();
   const nav = useNavigate();
   const mapRef = useRef(null);
   const containerRef = useRef(null);
@@ -94,7 +96,7 @@ export default function Record() {
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: OSM_STYLE,
+      style: basemapStyle(effective),
       center: DEFAULT_CENTER,
       zoom: 15,
     });
@@ -141,6 +143,14 @@ export default function Record() {
       mapRef.current = null;
     };
   }, [step]);
+
+  // React to theme changes by swapping the basemap tiles (light <-> dark).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (map.isStyleLoaded()) applyBasemap(map, effective);
+    else map.once('load', () => applyBasemap(map, effective));
+  }, [effective]);
 
   async function loadTerritories() {
     const map = mapRef.current;

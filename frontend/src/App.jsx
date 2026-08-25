@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes, NavLink, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { useAuth } from './auth.jsx';
+import { useTheme } from './theme.jsx';
 import { api } from './api';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
@@ -19,7 +20,11 @@ function RequireAuth({ children }) {
 
 function Shell({ children }) {
   const { user, logout } = useAuth();
+  const { mode, effective, cycle } = useTheme();
   const [unread, setUnread] = useState(0);
+
+  const themeIcon = mode === 'auto' ? '🌗' : mode === 'light' ? '☀️' : '🌙';
+  const themeLabel = mode === 'auto' ? `Auto (${effective})` : mode.charAt(0).toUpperCase() + mode.slice(1);
 
   useEffect(() => {
     let active = true;
@@ -40,6 +45,14 @@ function Shell({ children }) {
         <div className="brand">Fit<span>Territory</span></div>
         <div className="user">
           <span className="who">{user?.username}</span>
+          <button
+            className="ghost theme-toggle"
+            onClick={cycle}
+            title={`Theme: ${themeLabel} — tap to switch`}
+            aria-label={`Theme: ${themeLabel}`}
+          >
+            {themeIcon}
+          </button>
           <button className="ghost" onClick={logout}>Logout</button>
         </div>
       </div>

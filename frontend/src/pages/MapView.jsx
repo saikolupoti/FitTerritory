@@ -3,10 +3,12 @@ import { useLocation } from 'react-router-dom';
 import maplibregl from 'maplibre-gl';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
-import { OSM_STYLE, DEFAULT_CENTER, territoriesToGeoJSON, addTerritoryLayers, attachTerritoryPopup } from '../mapConfig';
+import { useTheme } from '../theme.jsx';
+import { basemapStyle, applyBasemap, DEFAULT_CENTER, territoriesToGeoJSON, addTerritoryLayers, attachTerritoryPopup } from '../mapConfig';
 
 export default function MapView() {
   const { user } = useAuth();
+  const { effective } = useTheme();
   const location = useLocation();
   const focus = location.state?.focus; // { id, lat, lng } when opened from a base card
   const mapRef = useRef(null);
@@ -17,7 +19,7 @@ export default function MapView() {
   useEffect(() => {
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: OSM_STYLE,
+      style: basemapStyle(effective),
       center: DEFAULT_CENTER,
       zoom: 14,
     });
@@ -46,6 +48,14 @@ export default function MapView() {
     ro.observe(containerRef.current);
     return () => { ro.disconnect(); map.remove(); };
   }, []);
+
+  // React to theme changes by swapping the basemap tiles (light <-> dark).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (map.isStyleLoaded()) applyBasemap(map, effective);
+    else map.once('load', () => applyBasemap(map, effective));
+  }, [effective]);
 
   async function load() {
     const map = mapRef.current;

@@ -433,3 +433,71 @@ button.record .rec-dot {
 
 .base-open { border-radius: 10px; transition: background .12s; }
 .base-open:hover { background: rgba(252,76,2,.06); }
+
+/* ---------- Theme toggle button ---------- */
+.theme-toggle { font-size: 16px; padding: 8px 10px; line-height: 1; }
+
+/* =========================================================
+   Dark theme — activated by <html data-theme="dark">.
+   Additive only: overrides variables + hardcoded-white
+   surfaces, so light mode is left untouched.
+   ========================================================= */
+[data-theme="dark"] {
+  --ink: #e8eaee;
+  --ink-2: #c7ccd4;
+  --muted: #9aa0aa;
+  --line: #2b3038;
+  --bg: #0f1216;
+  --card: #171b21;
+  --card-2: #1e232b;
+  --shadow-sm: 0 1px 2px rgba(0,0,0,.5);
+  --shadow-md: 0 4px 12px rgba(0,0,0,.55);
+  --shadow-lg: 0 12px 32px rgba(0,0,0,.6);
+}
+
+/* Surfaces that hardcode white in light mode */
+[data-theme="dark"] .topbar,
+[data-theme="dark"] .bottomnav,
+[data-theme="dark"] .item,
+[data-theme="dark"] .stat-box,
+[data-theme="dark"] .choose-card,
+[data-theme="dark"] .stat-chip,
+[data-theme="dark"] .map-panel,
+[data-theme="dark"] .map-toolbar,
+[data-theme="dark"] .statbar,
+[data-theme="dark"] .chip,
+[data-theme="dark"] .map-card,
+[data-theme="dark"] .auth-card,
+[data-theme="dark"] .result-modal,
+[data-theme="dark"] .tab {
+  background: var(--card);
+}
+
+/* Form controls + secondary button */
+[data-theme="dark"] button.secondary,
+[data-theme="dark"] input,
+[data-theme="dark"] select,
+[data-theme="dark"] textarea,
+[data-theme="dark"] .map-select select {
+  background: var(--card-2);
+  color: var(--ink);
+}
+[data-theme="dark"] input::placeholder,
+[data-theme="dark"] textarea::placeholder { color: var(--muted); }
+
+/* Segmented pill tabs */
+[data-theme="dark"] .tabs { background: var(--card-2); }
+[data-theme="dark"] .tabs button.active { background: var(--card); color: var(--ink); }
+[data-theme="dark"] .tabs button:hover { background: rgba(255,255,255,.06); }
+[data-theme="dark"] button.ghost:hover { background: rgba(255,255,255,.08); }
+
+/* White rings around badges / FAB read as dark-surface rings */
+[data-theme="dark"] .bottomnav .badge { box-shadow: 0 0 0 2px var(--card); }
+[data-theme="dark"] .bottomnav a.record-tab .rec-fab { border-color: var(--card); }
+
+/* Route thumbnail tuned for dark cards */
+[data-theme="dark"] .route-thumb-bg { fill: #232a33; }
+[data-theme="dark"] .route-thumb-casing { stroke: #0f1216; }
+[data-theme="dark"] .route-thumb-start,
+[data-theme="dark"] .route-thumb-end { stroke: #171b21; }
+[data-theme="dark"] .walk-thumb { background: #232a33; }

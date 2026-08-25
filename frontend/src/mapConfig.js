@@ -1,23 +1,56 @@
 // Shared MapLibre configuration + GeoJSON helpers used by the Map and Record screens.
 
-// Free CARTO "Voyager" basemap — no API key, clean colors (parks, water, roads).
-export const OSM_STYLE = {
-  version: 8,
-  sources: {
-    basemap: {
-      type: 'raster',
-      tiles: [
-        'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-        'https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-        'https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-        'https://d.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-      ],
-      tileSize: 256,
-      attribution: '© OpenStreetMap contributors © CARTO',
-    },
-  },
-  layers: [{ id: 'basemap', type: 'raster', source: 'basemap' }],
+// Free CARTO raster basemaps — no API key. Voyager for light, dark-matter for dark.
+const BASEMAP_TILES = {
+  light: [
+    'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+    'https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+    'https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+    'https://d.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+  ],
+  dark: [
+    'https://a.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png',
+    'https://b.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png',
+    'https://c.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png',
+    'https://d.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png',
+  ],
 };
+const BASEMAP_ATTR = '© OpenStreetMap contributors © CARTO';
+
+// Build a full MapLibre style for the given theme ('light' | 'dark').
+export function basemapStyle(theme = 'light') {
+  const tiles = BASEMAP_TILES[theme] || BASEMAP_TILES.light;
+  return {
+    version: 8,
+    sources: {
+      basemap: { type: 'raster', tiles, tileSize: 256, attribution: BASEMAP_ATTR },
+    },
+    layers: [{ id: 'basemap', type: 'raster', source: 'basemap' }],
+  };
+}
+
+// Swap the basemap tiles live when the theme changes, keeping all other
+// layers (territories, route) intact.
+export function applyBasemap(map, theme = 'light') {
+  if (!map) return;
+  const tiles = BASEMAP_TILES[theme] || BASEMAP_TILES.light;
+  const src = map.getSource('basemap');
+  if (src && typeof src.setTiles === 'function') {
+    src.setTiles(tiles);
+    return;
+  }
+  // Fallback: rebuild the basemap layer/source beneath everything else.
+  try {
+    if (map.getLayer('basemap')) map.removeLayer('basemap');
+    if (map.getSource('basemap')) map.removeSource('basemap');
+    map.addSource('basemap', { type: 'raster', tiles, tileSize: 256, attribution: BASEMAP_ATTR });
+    const first = map.getStyle().layers?.[0]?.id;
+    map.addLayer({ id: 'basemap', type: 'raster', source: 'basemap' }, first);
+  } catch { /* ignore */ }
+}
+
+// Backwards-compatible default (light) style.
+export const OSM_STYLE = basemapStyle('light');
 
 export const DEFAULT_CENTER = [78.4867, 17.385]; // Hyderabad [lng, lat]
 
