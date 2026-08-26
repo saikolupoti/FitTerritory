@@ -9,7 +9,9 @@ public class ActivitySettings
     public int ClosedRouteBonus { get; set; } = 50;
 
     // Minimum distance (m) a walk must cover to claim any territory (open paths included).
-    public double MinClaimDistanceMeters { get; set; } = 300;
+    // 250 m (not 300) leaves a safety margin so a genuine ~300 m walk still counts
+    // after GPS cleaning shaves off a few borderline meters.
+    public double MinClaimDistanceMeters { get; set; } = 250;
 
     // Max average speed (m/s) allowed for a real (non-mock) activity to count.
     // ~8 m/s ≈ 29 km/h: above a sprint, so it rejects cycling/driving.
