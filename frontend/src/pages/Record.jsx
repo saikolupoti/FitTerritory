@@ -1,447 +1,441 @@
-import { useEffect, useRef, useState, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import maplibregl from 'maplibre-gl';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
-import { createGpsTracker } from '../gpsFilter';
-import RouteThumb from '../components/RouteThumb';
 import { useTheme } from '../theme.jsx';
+import { createGpsTracker, haversine } from '../gpsFilter';
+import { formatDuration, formatPace } from '../activityPresentation';
+import Icon from '../components/Icon';
+import Modal from '../components/Modal';
+import ActivityResult from '../components/ActivityResult';
 import {
   basemapStyle, applyBasemap, DEFAULT_CENTER, territoriesToGeoJSON,
   addTerritoryLayers, addRouteLayers, setRouteData, clearRoute, attachTerritoryPopup,
 } from '../mapConfig';
+import '../experience.css';
 
-// Haversine distance (meters) between two [lng,lat] points.
-function segMeters(a, b) {
-  const R = 6371000, toRad = (d) => (d * Math.PI) / 180;
-  const dLat = toRad(b[1] - a[1]), dLng = toRad(a[0] - b[0] === 0 ? 0 : b[0] - a[0]);
-  const s = Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(a[1])) * Math.cos(toRad(b[1])) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(s));
-}
 function pathMeters(coords) {
-  let d = 0;
-  for (let i = 1; i < coords.length; i++) d += segMeters(coords[i - 1], coords[i]);
-  return d;
-}
-function fmtTime(sec) {
-  const s = Math.max(0, Math.floor(sec));
-  const m = Math.floor(s / 60), r = s % 60;
-  return `${m}:${String(r).padStart(2, '0')}`;
-}
-function fmtPace(sec, meters) {
-  if (meters < 5) return '--';
-  const paceSecPerKm = sec / (meters / 1000);
-  if (!isFinite(paceSecPerKm) || paceSecPerKm <= 0) return '--';
-  return `${fmtTime(paceSecPerKm)} /km`;
+  let meters = 0;
+  for (let i = 1; i < coords.length; i++) {
+    meters += haversine(coords[i - 1][1], coords[i - 1][0], coords[i][1], coords[i][0]);
+  }
+  return meters;
 }
 
 export default function Record() {
   const { user } = useAuth();
   const { effective } = useTheme();
+  const location = useLocation();
   const nav = useNavigate();
-  const mapRef = useRef(null);
-  const containerRef = useRef(null);
-  const watchIdRef = useRef(null);
-  const trackerRef = useRef(null);
-
-  // step: choose (Walk/Run) -> track (map + record/draw)
-  const [step, setStep] = useState('choose');
-  const [activityType, setActivityType] = useState(0); // 0=Walk, 1=Run
-  const [mode, setMode] = useState('idle'); // idle | draw | live
+  const preset = location.state?.activityType;
+  const [step, setStep] = useState(preset === 0 || preset === 1 ? 'track' : 'choose');
+  const [activityType, setActivityType] = useState(preset === 1 ? 1 : 0);
+  const [mode, setMode] = useState('idle');
   const [drawPoints, setDrawPoints] = useState([]);
   const [livePoints, setLivePoints] = useState([]);
-  const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
-  const [resultCoords, setResultCoords] = useState([]);
-  const [skipped, setSkipped] = useState(0);
+  const [acceptedCoords, setAcceptedCoords] = useState(null);
+  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [mapErr, setMapErr] = useState('');
+  const [rules, setRules] = useState(null);
+  const [rulesError, setRulesError] = useState('');
+  const [rulesVersion, setRulesVersion] = useState(0);
   const [elapsed, setElapsed] = useState(0);
-  const [vehicleWarn, setVehicleWarn] = useState(false);
-  const startTimeRef = useRef(0);
-
-  // Live distance from GPS points (meters).
-  const liveMeters = useMemo(
-    () => pathMeters(livePoints.map((p) => [p.lng, p.lat])),
-    [livePoints]
-  );
-
-  // Live anti-cheat hint: if the recent ~25s of movement is faster than a human
-  // can run (~6.5 m/s), we flag it so the user knows a vehicle won't earn a base.
-  useEffect(() => {
-    if (mode !== 'live' || livePoints.length < 3) { setVehicleWarn(false); return; }
-    const now = new Date(livePoints[livePoints.length - 1].ts).getTime();
-    const windowMs = 25000, ceiling = 6.5; // m/s
-    let start = livePoints.length - 1;
-    while (start > 0 && now - new Date(livePoints[start - 1].ts).getTime() <= windowMs) start--;
-    const dt = (now - new Date(livePoints[start].ts).getTime()) / 1000;
-    if (dt < 5) { setVehicleWarn(false); return; }
-    const coords = livePoints.slice(start).map((p) => [p.lng, p.lat]);
-    setVehicleWarn(pathMeters(coords) / dt > ceiling);
-  }, [livePoints, mode]);
-
-  // Ticking timer while live-recording.
-  useEffect(() => {
-    if (mode !== 'live') return;
-    const t = setInterval(() => setElapsed((Date.now() - startTimeRef.current) / 1000), 1000);
-    return () => clearInterval(t);
-  }, [mode]);
-
+  const [clock, setClock] = useState(Date.now());
+  const [skipped, setSkipped] = useState(0);
+  const [gps, setGps] = useState({ state: 'idle', accuracy: null, lastFix: 0 });
+  const [hidden, setHidden] = useState(document.hidden);
+  const [discardTarget, setDiscardTarget] = useState(null);
+  const mapRef = useRef(null);
+  const containerRef = useRef(null);
+  const watchRef = useRef(null);
+  const trackerRef = useRef(null);
+  const startRef = useRef(0);
   const modeRef = useRef(mode);
+  const routeRef = useRef([]);
+  const pendingRef = useRef(null);
+  const savingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const mapRequestRef = useRef(0);
   modeRef.current = mode;
 
-  // Init the map only once we enter the tracking step (so the container exists).
+  const liveCoords = useMemo(() => livePoints.map((p) => [p.lng, p.lat]), [livePoints]);
+  const liveMeters = useMemo(() => pathMeters(liveCoords), [liveCoords]);
+  const drawMeters = useMemo(() => drawPoints.length > 1
+    ? pathMeters([...drawPoints, drawPoints[0]]) : 0, [drawPoints]);
+  const drawn = mode === 'draw' || (mode === 'review' && pendingRef.current?.source === 'draw');
+  const meters = drawn ? drawMeters : liveMeters;
+  routeRef.current = acceptedCoords || (drawn ? drawPoints : liveCoords);
+  const active = mode === 'live' || mode === 'draw';
+  const unsaved = active || mode === 'review';
+  const canFinish = mode === 'review' ||
+    (mode === 'live' && livePoints.length >= 2) || (mode === 'draw' && drawPoints.length >= 3);
+  const minimum = rules?.minClaimDistanceMeters;
+  const progress = minimum > 0 ? Math.min(100, meters / minimum * 100) : 0;
+  const staleGps = mode === 'live' && (!gps.lastFix || clock - gps.lastFix > 15000);
+
+  const vehicleWarn = useMemo(() => {
+    if (!rules || livePoints.length < 3) return false;
+    const lastTime = Date.parse(livePoints[livePoints.length - 1].ts);
+    let start = livePoints.length - 1;
+    while (start > 0 && lastTime - Date.parse(livePoints[start - 1].ts) <= rules.speedWindowSeconds * 1000) start--;
+    const seconds = (lastTime - Date.parse(livePoints[start].ts)) / 1000;
+    return seconds >= 5 && pathMeters(liveCoords.slice(start)) / seconds > rules.vehicleSpeedMps;
+  }, [liveCoords, livePoints, rules]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; stopWatch(); };
+  }, []);
+
+  useEffect(() => {
+    let activeRequest = true;
+    setRulesError('');
+    api.activityRules().then((value) => {
+      if (activeRequest) setRules(value);
+    }).catch((error) => {
+      if (activeRequest) setRulesError(`Claim rules unavailable: ${error.message}`);
+    });
+    return () => { activeRequest = false; };
+  }, [rulesVersion]);
+
+  useEffect(() => {
+    const visibility = () => setHidden(document.hidden);
+    document.addEventListener('visibilitychange', visibility);
+    return () => document.removeEventListener('visibilitychange', visibility);
+  }, []);
+
+  useEffect(() => {
+    if (!unsaved) return;
+    const beforeUnload = (event) => { event.preventDefault(); event.returnValue = ''; };
+    const confirmNavigation = (event) => {
+      const anchor = event.target.closest?.('a[href]');
+      if (!anchor || event.defaultPrevented || event.button !== 0) return;
+      const destination = new URL(anchor.href, window.location.href);
+      if (destination.href === window.location.href) return;
+      if (savingRef.current || !window.confirm('Leave this activity? Unsaved recording points will be lost.')) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    document.addEventListener('click', confirmNavigation, true);
+    return () => {
+      window.removeEventListener('beforeunload', beforeUnload);
+      document.removeEventListener('click', confirmNavigation, true);
+    };
+  }, [unsaved]);
+
+  useEffect(() => {
+    if (mode !== 'live') return;
+    const timer = setInterval(() => {
+      setClock(Date.now());
+      setElapsed((Date.now() - startRef.current) / 1000);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [mode]);
+
   useEffect(() => {
     if (step !== 'track') return;
-
+    let removed = false;
     const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: basemapStyle(effective),
-      center: DEFAULT_CENTER,
-      zoom: 15,
+      container: containerRef.current, style: basemapStyle(effective),
+      center: DEFAULT_CENTER, zoom: 15,
     });
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
-
-    const geolocate = new maplibregl.GeolocateControl({
-      positionOptions: { enableHighAccuracy: true },
-      trackUserLocation: true,
-      showUserLocation: true,
-      showAccuracyCircle: true,
+    map.addControl(new maplibregl.GeolocateControl({
+      positionOptions: { enableHighAccuracy: true }, trackUserLocation: false,
+      showUserLocation: true, showAccuracyCircle: true,
+    }), 'top-right');
+    map.on('error', () => {
+      if (!removed) setMapErr('Some map tiles could not load. GPS recording is independent of the basemap.');
     });
-    map.addControl(geolocate, 'top-right');
-    geolocate.on('error', (e) =>
-      setErr(`Location: ${e?.message || 'blocked'}. Allow location, or use “Draw loop”.`));
-
     map.on('load', () => {
+      if (removed) return;
       map.resize();
-      setTimeout(() => { try { geolocate.trigger(); } catch { /* ignore */ } }, 400);
-      // Explicitly fetch + fly to the user's real position (more reliable than trigger alone).
-      navigator.geolocation?.getCurrentPosition(
-        (pos) => map.flyTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: 16, essential: true }),
-        (e) => setErr(`Couldn't get your location (${e.message}). Click the 🔒 in the address bar → allow location, then Refresh.`),
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
-      );
       addTerritoryLayers(map);
       attachTerritoryPopup(map, maplibregl.Popup);
       addRouteLayers(map);
+      setRouteData(map, routeRef.current, {
+        closeLoop: modeRef.current === 'draw', showVertices: modeRef.current === 'draw',
+      });
       loadTerritories();
+      navigator.geolocation?.getCurrentPosition((pos) => {
+        if (removed || modeRef.current !== 'idle') return;
+        map.jumpTo({ center: [pos.coords.longitude, pos.coords.latitude] });
+        loadTerritories();
+      }, (error) => {
+        if (!removed && modeRef.current === 'idle') setMapErr(`Location preview unavailable: ${error.message}. Start recording to request GPS again.`);
+      }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 });
     });
-
-    map.on('click', (e) => {
-      if (modeRef.current !== 'draw') return;
-      setDrawPoints((prev) => [...prev, [e.lngLat.lng, e.lngLat.lat]]);
+    map.on('click', (event) => {
+      if (modeRef.current === 'draw') setDrawPoints((points) => [...points, [event.lngLat.lng, event.lngLat.lat]]);
     });
-
-    const ro = new ResizeObserver(() => map.resize());
-    ro.observe(containerRef.current);
-
+    const observer = new ResizeObserver(() => map.resize());
+    observer.observe(containerRef.current);
     return () => {
-      ro.disconnect();
-      if (watchIdRef.current != null) navigator.geolocation.clearWatch(watchIdRef.current);
+      removed = true;
+      mapRequestRef.current++;
+      observer.disconnect();
+      stopWatch();
       map.remove();
       mapRef.current = null;
     };
   }, [step]);
 
-  // React to theme changes by swapping the basemap tiles (light <-> dark).
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (map.isStyleLoaded()) applyBasemap(map, effective);
-    else map.once('load', () => applyBasemap(map, effective));
-  }, [effective]);
+    const update = () => applyBasemap(map, effective);
+    if (map.getSource('basemap')) update();
+    else map.once('style.load', update);
+    return () => { map.off('style.load', update); };
+  }, [effective, step]);
+
+  useEffect(() => {
+    setRouteData(mapRef.current, routeRef.current, { closeLoop: mode === 'draw', showVertices: mode === 'draw' });
+  }, [liveCoords, drawPoints, mode, acceptedCoords]);
 
   async function loadTerritories() {
     const map = mapRef.current;
-    if (!map) return;
-    const c = map.getCenter();
+    if (!map?.getSource('territories')) return;
+    const request = ++mapRequestRef.current;
+    const center = map.getCenter();
     try {
-      const [mine, nearby] = await Promise.all([
-        api.myTerritories().catch(() => []),
-        api.nearbyTerritories(c.lat, c.lng, 3000).catch(() => []),
+      const [mine, near] = await Promise.all([
+        api.myTerritories(), api.nearbyTerritories(center.lat, center.lng, 3000),
       ]);
-      const byId = new Map();
-      (nearby || []).forEach((t) => byId.set(t.id, t));
-      (mine || []).forEach((t) => byId.set(t.id, t));
-      map.getSource('territories')?.setData(territoriesToGeoJSON([...byId.values()], user?.userId));
-    } catch (ex) {
-      setErr(ex.message);
+      if (mapRef.current !== map || request !== mapRequestRef.current) return;
+      const unique = new Map([...near, ...mine].map((t) => [t.id, t]));
+      map.getSource('territories').setData(territoriesToGeoJSON([...unique.values()], user?.userId));
+      setMapErr('');
+    } catch (error) {
+      if (mapRef.current === map && request === mapRequestRef.current) setMapErr(`Territory map unavailable: ${error.message}`);
     }
-  }
-
-  useEffect(() => {
-    const map = mapRef.current;
-    setRouteData(map, drawPoints, { closeLoop: true, showVertices: true });
-  }, [drawPoints]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    const coords = livePoints.map((p) => [p.lng, p.lat]);
-    setRouteData(map, coords, { closeLoop: false, showVertices: false });
-  }, [livePoints]);
-
-  function begin(type) {
-    setActivityType(type);
-    setResult(null); setErr('');
-    setStep('track');
-  }
-
-  function startDraw() {
-    setResult(null); setErr('');
-    setDrawPoints([]); setLivePoints([]);
-    setMode('draw');
-  }
-
-  function startLive() {
-    setResult(null); setErr('');
-    setDrawPoints([]); setLivePoints([]); setSkipped(0);
-    if (!navigator.geolocation) { setErr('Geolocation not supported by this browser.'); return; }
-    setMode('live');
-    startTimeRef.current = Date.now();
-    setElapsed(0);
-    trackerRef.current = createGpsTracker();
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        const { longitude, latitude, accuracy, speed } = pos.coords;
-        const t = pos.timestamp || Date.now();
-        // Clean + smooth before storing so the drawn track matches reality.
-        const out = trackerRef.current.push(
-          { lat: latitude, lng: longitude, accuracy: accuracy ?? 0, speed: speed ?? 0 }, t);
-        if (out.accepted) {
-          setLivePoints((prev) => [...prev, {
-            lng: out.point.lng, lat: out.point.lat,
-            accuracy: out.point.accuracy, speed: speed ?? 0,
-            ts: new Date(t).toISOString(),
-          }]);
-        } else if (out.reason === 'low-accuracy' || out.reason === 'jump') {
-          setSkipped((n) => n + 1);
-        }
-        // Follow the raw fix so the map still tracks the user even while filtering.
-        mapRef.current?.easeTo({ center: [longitude, latitude] });
-      },
-      (e) => setErr(`GPS error: ${e.message}. Tip: allow location, or use “Draw loop”.`),
-      { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
-    );
   }
 
   function stopWatch() {
-    if (watchIdRef.current != null) { navigator.geolocation.clearWatch(watchIdRef.current); watchIdRef.current = null; }
+    if (watchRef.current != null) navigator.geolocation.clearWatch(watchRef.current);
+    watchRef.current = null;
   }
 
-  function resetRoute() {
-    setDrawPoints([]); setLivePoints([]);
+  function reset() {
+    stopWatch();
+    pendingRef.current = null;
+    setMode('idle'); setResult(null); setErr(''); setSkipped(0);
+    setAcceptedCoords(null);
+    setDrawPoints([]); setLivePoints([]); setElapsed(0);
+    setGps({ state: 'idle', accuracy: null, lastFix: 0 });
     clearRoute(mapRef.current);
   }
 
-  function cancel() {
-    stopWatch(); setMode('idle'); resetRoute();
+  function begin(type) {
+    reset();
+    setActivityType(type);
+    setStep('track');
   }
 
-  function undo() { setDrawPoints((prev) => prev.slice(0, -1)); }
+  function startLive() {
+    if (!navigator.geolocation) { setErr('This browser does not support GPS recording.'); return; }
+    reset();
+    setMode('live');
+    modeRef.current = 'live';
+    startRef.current = Date.now();
+    setClock(Date.now());
+    setGps({ state: 'acquiring', accuracy: null, lastFix: 0 });
+    trackerRef.current = createGpsTracker(rules ? { maxAccuracy: rules.maxAccuracyMeters } : {});
+    watchRef.current = navigator.geolocation.watchPosition((pos) => {
+      if (!mountedRef.current || modeRef.current !== 'live' || savingRef.current) return;
+      const { latitude: lat, longitude: lng, accuracy, speed } = pos.coords;
+      if (![lat, lng, accuracy].every(Number.isFinite)) {
+        setGps({ state: 'weak', accuracy: null, lastFix: Date.now() });
+        return;
+      }
+      const timestamp = pos.timestamp || Date.now();
+      const out = trackerRef.current.push({ lat, lng, accuracy, speed: speed ?? 0 }, timestamp);
+      setGps({ state: out.reason === 'low-accuracy' || out.reason === 'jump' ? 'weak' : 'ready',
+        accuracy, lastFix: Date.now() });
+      if (out.accepted) {
+        setLivePoints((points) => [...points, {
+          ...out.point, speed: speed ?? 0, ts: new Date(timestamp).toISOString(),
+        }]);
+        setErr('');
+      } else if (out.reason !== 'jitter') setSkipped((count) => count + 1);
+      mapRef.current?.easeTo({ center: [lng, lat], duration: 300 });
+    }, (error) => {
+      if (!mountedRef.current) return;
+      setGps({ state: 'error', accuracy: null, lastFix: 0 });
+      setErr(`GPS unavailable: ${error.message}. Check location permissions and keep this screen open.`);
+    }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 });
+  }
 
-  function buildPayload() {
-    const now = Date.now();
+  function payload() {
     if (mode === 'draw') {
       const ring = [...drawPoints, drawPoints[0]];
-      return ring.map((p, i) => ({
-        lat: p[1], lng: p[0], accuracy: 5, speed: 1.3,
-        recordedAt: new Date(now + i * 30000).toISOString(), isMock: true,
+      const start = Date.now() - (ring.length - 1) * 30000;
+      return ring.map((point, index) => ({
+        lat: point[1], lng: point[0], accuracy: 5, speed: 1.3,
+        recordedAt: new Date(start + index * 30000).toISOString(), isMock: true,
       }));
     }
-    const pts = livePoints.map((p) => ({
-      lat: p.lat, lng: p.lng, accuracy: p.accuracy, speed: p.speed,
-      recordedAt: p.ts, isMock: false,
+    return livePoints.map((point) => ({
+      lat: point.lat, lng: point.lng, accuracy: point.accuracy, speed: point.speed,
+      recordedAt: point.ts, isMock: false,
     }));
-    // Do NOT force-close the live path — the base is shaped exactly like the
-    // real walk (open A→B or a natural loop). The server closes genuine loops.
-    return pts;
-  }
-
-  function fitToCoords(coords) {
-    const map = mapRef.current;
-    if (!map || !coords.length) return;
-    const b = new maplibregl.LngLatBounds(coords[0], coords[0]);
-    coords.forEach((c) => b.extend(c));
-    map.fitBounds(b, { padding: 60, maxZoom: 17, duration: 800 });
   }
 
   async function finish() {
-    setErr(''); setBusy(true);
+    if (savingRef.current || !canFinish) return;
+    savingRef.current = true;
     stopWatch();
+    setErr(''); setBusy(true);
+    if (!pendingRef.current) {
+      pendingRef.current = { points: payload(), activityType, source: mode, id: null, uploaded: false };
+    }
+    setMode('review');
+    modeRef.current = 'review';
+    const pending = pendingRef.current;
     try {
-      const points = buildPayload();
-      if (points.length < 2) throw new Error('Need at least 2 GPS points to save a walk.');
-      const { activityId } = await api.startActivity(activityType);
-      await api.uploadPoints(activityId, points);
-      const res = await api.completeActivity(activityId);
-      const coords = points.map((p) => [p.lng, p.lat]);
-      setResult(res);
-      setResultCoords(coords);
-      setMode('idle');
-      // Show exactly the walked path (don't fake-close open walks) and zoom to fit.
-      setRouteData(mapRef.current, coords, { closeLoop: false, showVertices: false });
-      fitToCoords(coords);
-      await loadTerritories();
-    } catch (ex) {
-      setErr(ex.message || 'Failed to submit walk');
+      if (!pending.id) {
+        const started = await api.startActivity(pending.activityType);
+        pending.id = started.activityId;
+      }
+      if (!pending.uploaded) {
+        await api.replacePoints(pending.id, pending.points);
+        pending.uploaded = true;
+      }
+      const saved = await api.completeActivity(pending.id);
+      if (!mountedRef.current) return;
+      pendingRef.current = null;
+      setResult(saved); setMode('idle'); modeRef.current = 'idle';
+      const coords = saved.route || [];
+      setAcceptedCoords(coords);
+      setRouteData(mapRef.current, coords);
+      if (coords.length && mapRef.current) {
+        const bounds = new maplibregl.LngLatBounds();
+        coords.forEach((point) => bounds.extend(point));
+        mapRef.current.fitBounds(bounds, { padding: 50, maxZoom: 17, duration: 0 });
+      }
+      loadTerritories();
+    } catch (error) {
+      if (mountedRef.current) setErr(`Save not confirmed: ${error.message}. Your route is still here. Retry without leaving this screen.`);
     } finally {
-      setBusy(false);
+      savingRef.current = false;
+      if (mountedRef.current) setBusy(false);
     }
   }
 
-  const canFinish = (mode === 'draw' && drawPoints.length >= 3) ||
-                    (mode === 'live' && livePoints.length >= 3);
-  const recording = mode !== 'idle';
-
-  // ---------- Step 1: choose Walk / Run ----------
-  if (step === 'choose') {
-    return (
-      <div className="wrap stack" style={{ gap: 16 }}>
-        <div>
-          <h2 className="title">Record</h2>
-          <p className="subtitle">Pick your activity, then trace a loop to claim ground.</p>
-        </div>
-        <div className="choose-grid">
-          <button className="choose-card" onClick={() => begin(0)}>
-            <span className="big">🚶</span>
-            <b>Walk</b>
-            <span className="muted">Casual loop</span>
-          </button>
-          <button className="choose-card" onClick={() => begin(1)}>
-            <span className="big">🏃</span>
-            <b>Run</b>
-            <span className="muted">Go faster</span>
-          </button>
-        </div>
-        <div className="panel muted" style={{ fontSize: 13 }}>
-          💡 Tip: allow location access so the map opens on where you are. On a laptop you can
-          use <b>Draw loop</b> to tap a shape instead.
-        </div>
-      </div>
-    );
+  function requestExit(target) {
+    if (busy) return;
+    if (unsaved) setDiscardTarget(target);
+    else { reset(); if (target === 'choose') setStep('choose'); }
   }
 
-  // ---------- Step 2: track (map + record/draw) ----------
+  const gpsLabel = mode === 'review' ? 'Recording stopped' : hidden ? 'Browser in background'
+    : gps.state === 'error' ? 'GPS unavailable'
+    : staleGps ? (gps.lastFix ? 'Waiting for GPS updates' : 'Finding your location')
+    : gps.state === 'weak' ? 'Weak GPS signal' : 'GPS connected';
+
+  if (step === 'choose') return (
+    <div className="wrap recording-page stack">
+      <header className="page-intro">
+        <span className="eyebrow">Make your next move</span>
+        <h1>Every route starts here.</h1>
+        <p>Walk your usual way or try something new. Open paths count too.</p>
+      </header>
+      <div className="activity-choices">
+        <button onClick={() => begin(0)}><span className="choice-icon"><Icon name="walk" size={32} /></span>
+          <strong>Go for a walk</strong><span>Your pace. Your path.</span><Icon name="arrow-right" /></button>
+        <button onClick={() => begin(1)}><span className="choice-icon"><Icon name="run" size={32} /></span>
+          <strong>Head out for a run</strong><span>Find your rhythm.</span><Icon name="arrow-right" /></button>
+      </div>
+      <div className="recording-guide">
+        <Icon name="location" /><div><strong>Keep your phone ready</strong>
+          <p>Allow precise location and keep this screen open. Mobile browsers can pause GPS when locked or in the background.</p></div>
+      </div>
+      <div className="recording-guide">
+        <Icon name="bases" /><div><strong>No loop required</strong>
+          <p>Your accepted path can become ribbon territory. A qualifying loop can fill the space inside, too.</p></div>
+      </div>
+    </div>
+  );
+
   return (
-    <div className="wrap stack" style={{ gap: 14 }}>
-      <div className="row">
-        <button className="ghost" onClick={() => { cancel(); setStep('choose'); }}>← Back</button>
-        <div className="grow center">
-          <b>{activityType === 0 ? '🚶 Walk' : '🏃 Run'}</b>
-        </div>
-        <div style={{ width: 56 }} />
-      </div>
+    <div className="wrap recording-page stack">
+      <header className="record-heading">
+        <button className="ghost icon-button" onClick={() => requestExit('choose')} disabled={busy} aria-label="Choose another activity">
+          <Icon name="arrow-left" /></button>
+        <div><span className="eyebrow">Your next stretch</span><h1>{activityType === 1 ? 'Record a run' : 'Record a walk'}</h1></div>
+        <span className="activity-type-icon"><Icon name={activityType === 1 ? 'run' : 'walk'} /></span>
+      </header>
 
-      <div className="map-panel">
+      {unsaved && <section className="recording-stats" aria-label="Activity in progress">
+        <div className="record-distance"><span>Distance</span><strong>{(meters / 1000).toFixed(2)}<small>km</small></strong></div>
+        <div><span>Time</span><strong>{drawn ? '--' : formatDuration(elapsed)}</strong></div>
+        <div><span>Pace /km</span><strong>{drawn ? '--' : formatPace(elapsed, liveMeters)}</strong></div>
+      </section>}
+
+      {(mode === 'live' || mode === 'review') && <div className={`gps-status ${gps.state === 'error' || gps.state === 'weak' || staleGps ? 'gps-waiting' : ''}`}>
+        <Icon name="location" size={18} /><div><strong>{gpsLabel}</strong>
+          <span>{mode === 'review' ? 'Your route is ready to save.'
+            : gps.accuracy != null ? `Reported accuracy: about ${Math.ceil(gps.accuracy)} m` : 'Waiting for a reliable location fix.'}
+            {skipped > 0 && ` ${skipped} unreliable readings filtered.`}</span></div>
+      </div>}
+
+      <div className="map-panel record-map-panel">
         <div className="map-toolbar">
-          {!recording ? (
-            <>
-              <div className="legend">
-                <span><i className="sw green" /> You</span>
-                <span><i className="sw red" /> Rivals</span>
-              </div>
-              <div className="grow" />
-              <button className="ghost" onClick={loadTerritories} title="Refresh">↻</button>
-            </>
-          ) : (
-            <div className="chip">
-              {mode === 'live' && <span className="live" />}
-              {mode === 'draw'
-                ? <>✏️ Drawing · <span className="muted">{drawPoints.length} pts — tap map</span></>
-                : <>Recording · <span className="muted">{livePoints.length} GPS pts</span></>}
-            </div>
-          )}
+          <span className="inline-label"><Icon name="map" size={16} />{mode === 'draw' ? 'Tap the map to draw' : 'Your route'}</span>
+          <span className="grow" />
+          <button className="ghost icon-button" onClick={loadTerritories} aria-label="Refresh nearby territory"><Icon name="refresh" size={18} /></button>
         </div>
-        <div ref={containerRef} className="map-embed" />
+        <div ref={containerRef} className="map-embed record-map" />
       </div>
+      {mapErr && <div className="notice" role="status">{mapErr}</div>}
 
-      {mode === 'live' && (
-        <div className="statbar">
-          <div className="stat"><b>{(liveMeters / 1000).toFixed(2)}</b><span>km</span></div>
-          <div className="stat"><b>{fmtTime(elapsed)}</b><span>time</span></div>
-          <div className="stat"><b>{fmtPace(elapsed, liveMeters)}</b><span>pace</span></div>
-          <div className="stat"><b>{livePoints.length}</b><span>GPS pts</span></div>
-          {skipped > 0 && <div className="stat"><b>{skipped}</b><span>filtered</span></div>}
-        </div>
-      )}
+      {unsaved && <section className="claim-progress" aria-label="Estimated claim eligibility">
+        <div><strong>{minimum == null ? 'Eligibility unavailable' : meters >= minimum ? 'Distance target reached' : `${Math.ceil(minimum - meters)} m to the distance target`}</strong>
+          {minimum != null && <span>{Math.floor(meters)} / {minimum} m</span>}</div>
+        {minimum > 0 && <progress value={progress} max={100} aria-label="Progress toward minimum claim distance" />}
+        <p>Estimate only. The server checks your GPS route before confirming territory. No loop required.</p>
+      </section>}
+      {rulesError && <div className="notice">{rulesError} <button className="ghost" onClick={() => setRulesVersion((v) => v + 1)}>Retry rules</button></div>}
+      {mode === 'live' && vehicleWarn && <div className="notice" role="status">
+        Vehicle-like speed detected. The server may exclude the vehicle portion and keep only the earlier walk or run.
+      </div>}
+      {err && <div className="notice error" role="alert">{err}</div>}
 
-      {mode === 'live' && vehicleWarn && (
-        <div className="panel error" style={{ fontSize: 13 }}>
-          🚲 You're moving too fast for a walk/run. Vehicle distance won't earn a base — slow down to keep claiming ground.
-        </div>
-      )}
-
-      {result && (
-        <div className="result-overlay" onClick={() => setResult(null)}>
-          <div className="result-modal stack" style={{ gap: 12 }} onClick={(e) => e.stopPropagation()}>
-            <div className="row">
-              <b className="grow" style={{ fontSize: 17 }}>
-                {result.status === 'Rejected'
-                  ? '🚫 Walk rejected'
-                  : result.territory
-                    ? `${result.territory.action}: ${result.territory.territoryName}`
-                    : '✅ Walk saved'}
-              </b>
-              <button className="ghost" onClick={() => setResult(null)}>✕</button>
-            </div>
-
-            {result.status === 'Rejected' ? (
-              <div className="error">
-                {result.rejectReason || 'This activity was too fast to count. Only walking and running are allowed.'}
-              </div>
-            ) : (
-              <>
-                <div className="route-thumb-wrap">
-                  <RouteThumb coords={resultCoords} size={240} height={170} closeLoop={result.isClosedRoute} />
-                </div>
-                <div className="stat-grid">
-                  <div className="stat"><b>{(result.distanceMeters / 1000).toFixed(2)}</b><span>km</span></div>
-                  <div className="stat"><b>{fmtTime(result.durationSeconds)}</b><span>time</span></div>
-                  <div className="stat"><b>{fmtPace(result.durationSeconds, result.distanceMeters)}</b><span>pace</span></div>
-                  <div className="stat"><b>{result.pointsEarned}</b><span>points</span></div>
-                  <div className="stat"><b>{result.isClosedRoute ? 'Yes' : 'No'}</b><span>loop</span></div>
-                  {result.streakCount > 0 && (
-                    <div className="stat"><b>🔥 {result.streakCount}</b><span>streak</span></div>
-                  )}
-                  {result.territory?.overlapPercentage > 0 && (
-                    <div className="stat"><b>{result.territory.overlapPercentage}%</b><span>overlap</span></div>
-                  )}
-                </div>
-                {result.territory?.previousOwnerUsername && (
-                  <div className="ok">🏴 Captured from {result.territory.previousOwnerUsername}!</div>
-                )}
-                {result.note && (
-                  <div className="panel muted" style={{ fontSize: 13 }}>🚲 {result.note}</div>
-                )}
-              </>
-            )}
-
-            <div className="row">
-              <button className="secondary grow" onClick={() => nav('/bases')}>View my bases</button>
-              <button className="grow" onClick={() => setResult(null)}>Record another</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {err && <div className="panel error">{err}</div>}
-
-      {!recording && !result && (
-        <div className="row">
-          <button className="record grow" onClick={startLive}><span className="rec-dot" />Record walk</button>
-          <button className="secondary" onClick={startDraw}>✏️ Draw loop</button>
-        </div>
-      )}
-      {recording && (
-        <div className="row">
-          <button className="danger" onClick={cancel}>Cancel</button>
-          {mode === 'draw' && <button className="secondary" onClick={undo} disabled={!drawPoints.length}>Undo</button>}
-          <button className="grow gold" onClick={finish} disabled={!canFinish || busy}>
-            {busy ? 'Submitting…' : canFinish ? 'Finish & claim' : 'Add 3+ points'}
-          </button>
-        </div>
-      )}
+      {!unsaved && !result && <>
+        <button className="start-recording" onClick={startLive}><Icon name="record" />Start {activityType === 1 ? 'run' : 'walk'}</button>
+        <p className="recording-footnote">Keep this screen open. Unsaved routes are not recoverable after leaving or refreshing.</p>
+        <details className="developer-tools">
+          <summary>Developer tools</summary>
+          <p>Draw a test route instead of recording GPS. Drawn activities are simulated.</p>
+          <button className="secondary" onClick={() => { reset(); setMode('draw'); }}>Draw test route</button>
+        </details>
+      </>}
+      {unsaved && <div className="record-actions">
+        {mode === 'draw' && <button className="secondary" onClick={() => setDrawPoints((points) => points.slice(0, -1))} disabled={busy || !drawPoints.length}>Undo point</button>}
+        <button className="finish-recording" onClick={finish} disabled={!canFinish || busy}>
+          <Icon name={mode === 'review' ? 'refresh' : 'stop'} />
+          {busy ? 'Saving activity...' : mode === 'review' ? 'Retry save' : 'Stop & save'}
+        </button>
+        <button className="ghost discard-button" onClick={() => requestExit('idle')} disabled={busy}>Discard activity</button>
+        {!canFinish && <p className="recording-footnote">{mode === 'draw' ? 'Add at least three points to draw a route.' : 'Move a little to record at least two GPS points.'}</p>}
+      </div>}
+      {result && <ActivityResult result={result} coords={result.route || []} activityType={activityType}
+        onClose={() => setResult(null)} onAnother={() => { reset(); setStep('choose'); }} />}
+      {discardTarget && <Modal title="Discard this activity?" onClose={() => setDiscardTarget(null)}>
+        <p className="muted">Unsaved points will be lost. If a save was attempted, check your activity history before recording it again.</p>
+        <div className="dialog-actions"><button className="secondary" onClick={() => setDiscardTarget(null)}>Keep activity</button>
+          <button className="danger" onClick={() => {
+            const target = discardTarget;
+            setDiscardTarget(null); reset();
+            if (target === 'choose') setStep('choose');
+          }}>Discard</button></div>
+      </Modal>}
     </div>
   );
 }

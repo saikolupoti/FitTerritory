@@ -2,20 +2,24 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>FitTerritory</title>
     <script>
       // Set the theme before first paint to avoid a white flash.
       (function () {
+        var m = 'auto';
         try {
-          var m = localStorage.getItem('ft-theme') || 'auto';
+          var stored = localStorage.getItem('ft-theme');
+          if (stored === 'auto' || stored === 'light' || stored === 'dark') m = stored;
+        } catch (e) {
+          console.warn('Unable to read the saved appearance preference.', e);
+        }
           var eff = m;
           if (m === 'auto') {
             var h = new Date().getHours();
             eff = (h >= 19 || h < 7) ? 'dark' : 'light';
           }
           document.documentElement.dataset.theme = eff;
-        } catch (e) { /* ignore */ }
       })();
     </script>
   </head>

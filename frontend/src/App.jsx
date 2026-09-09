@@ -11,6 +11,7 @@ import Record from './pages/Record.jsx';
 import MyBases from './pages/MyBases.jsx';
 import Notifications from './pages/Notifications.jsx';
 import Profile from './pages/Profile.jsx';
+import Icon from './components/Icon.jsx';
 
 function RequireAuth({ children }) {
   const { isAuthed } = useAuth();
@@ -20,11 +21,10 @@ function RequireAuth({ children }) {
 }
 
 function Shell({ children }) {
-  const { user, logout } = useAuth();
   const { mode, effective, cycle } = useTheme();
   const [unread, setUnread] = useState(0);
 
-  const themeIcon = mode === 'auto' ? '🌗' : mode === 'light' ? '☀️' : '🌙';
+  const themeIcon = mode === 'auto' ? 'auto' : mode === 'light' ? 'sun' : 'moon';
   const themeLabel = mode === 'auto' ? `Auto (${effective})` : mode.charAt(0).toUpperCase() + mode.slice(1);
 
   useEffect(() => {
@@ -33,7 +33,9 @@ function Shell({ children }) {
       try {
         const list = await api.notifications(true);
         if (active) setUnread(Array.isArray(list) ? list.length : 0);
-      } catch { /* ignore */ }
+      } catch (error) {
+        console.warn('Unable to refresh the unread alert count.', error);
+      }
     }
     poll();
     const id = setInterval(poll, 20000);
@@ -42,44 +44,43 @@ function Shell({ children }) {
 
   return (
     <div className="app">
-      <div className="topbar">
-        <div className="brand">Fit<span>Territory</span></div>
+      <header className="topbar">
+        <NavLink to="/" className="brand" aria-label="FitTerritory home">Fit<span>Territory</span></NavLink>
         <div className="user">
-          <span className="who">{user?.username}</span>
-          <NavLink to="/alerts" className="ghost topbar-alerts" title="Alerts" aria-label="Alerts">
-            <span className="ico">🔔</span>
-            {unread > 0 && <span className="badge">{unread}</span>}
+          <NavLink to="/alerts" className="ghost topbar-alerts icon-button" title="Alerts"
+            aria-label={unread > 0 ? `Alerts, ${unread} unread` : 'Alerts'}>
+            <Icon name="bell" />
+            {unread > 0 && <span className="badge" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}
           </NavLink>
           <button
-            className="ghost theme-toggle"
+            className="ghost theme-toggle icon-button"
             onClick={cycle}
             title={`Theme: ${themeLabel} — tap to switch`}
-            aria-label={`Theme: ${themeLabel}`}
+            aria-label={`Theme: ${themeLabel}. Switch theme`}
           >
-            {themeIcon}
+            <Icon name={themeIcon} />
           </button>
-          <button className="ghost" onClick={logout}>Logout</button>
         </div>
-      </div>
+      </header>
 
       <div className="content">{children}</div>
 
-      <nav className="bottomnav">
+      <nav className="bottomnav" aria-label="Main navigation">
         <NavLink to="/" end className={({ isActive }) => isActive ? 'active' : ''}>
-          <span className="ico">🏠</span>Home
+          <Icon name="home" />Home
         </NavLink>
         <NavLink to="/map" className={({ isActive }) => isActive ? 'active' : ''}>
-          <span className="ico">🗺️</span>Map
+          <Icon name="map" />Map
         </NavLink>
         <NavLink to="/record" className={({ isActive }) => 'record-tab' + (isActive ? ' active' : '')}>
-          <span className="rec-fab"><span className="rec-dot" /></span>
+          <span className="rec-fab"><Icon name="record" size={24} /></span>
           <span className="rec-label">Record</span>
         </NavLink>
         <NavLink to="/bases" className={({ isActive }) => isActive ? 'active' : ''}>
-          <span className="ico">🏰</span>Bases
+          <Icon name="bases" />Bases
         </NavLink>
         <NavLink to="/profile" className={({ isActive }) => isActive ? 'active' : ''}>
-          <span className="ico">👤</span>Profile
+          <Icon name="user" />Profile
         </NavLink>
       </nav>
     </div>

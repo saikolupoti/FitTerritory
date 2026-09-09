@@ -39,14 +39,7 @@ export function applyBasemap(map, theme = 'light') {
     src.setTiles(tiles);
     return;
   }
-  // Fallback: rebuild the basemap layer/source beneath everything else.
-  try {
-    if (map.getLayer('basemap')) map.removeLayer('basemap');
-    if (map.getSource('basemap')) map.removeSource('basemap');
-    map.addSource('basemap', { type: 'raster', tiles, tileSize: 256, attribution: BASEMAP_ATTR });
-    const first = map.getStyle().layers?.[0]?.id;
-    map.addLayer({ id: 'basemap', type: 'raster', source: 'basemap' }, first);
-  } catch { /* ignore */ }
+  console.warn('Unable to update basemap tiles: raster source is not ready. Existing map layers are unchanged.');
 }
 
 // Backwards-compatible default (light) style.
@@ -110,15 +103,19 @@ export function attachTerritoryPopup(map, PopupCtor) {
     const p = f.properties || {};
     const mine = p.mine === true || p.mine === 'true';
     const who = mine ? 'You' : (p.owner || 'Rival');
+    const content = document.createElement('div');
+    content.className = 'terr-pop';
+    const title = document.createElement('b');
+    title.textContent = p.name || 'Base';
+    const owner = document.createElement('div');
+    owner.className = mine ? 'mine' : 'rival';
+    owner.textContent = mine ? 'Your base' : `${who}'s base`;
+    const detail = document.createElement('small');
+    detail.textContent = mine ? 'This territory belongs to you.' : `This territory belongs to ${who}.`;
+    content.append(title, owner, detail);
     popup
       .setLngLat(e.lngLat)
-      .setHTML(
-        `<div class="terr-pop">` +
-        `<b>${p.name || 'Base'}</b>` +
-        `<div class="${mine ? 'mine' : 'rival'}">${mine ? '🟢 Your base' : '🔴 ' + who + "'s base"}</div>` +
-        `<small>This territory belongs to ${who}.</small>` +
-        `</div>`
-      )
+      .setDOMContent(content)
       .addTo(map);
   });
   map.on('mouseenter', 'terr-fill', () => { map.getCanvas().style.cursor = 'pointer'; });
@@ -126,9 +123,9 @@ export function attachTerritoryPopup(map, PopupCtor) {
 }
 
 // Adds the route layers used while recording/drawing:
-//  - a white "casing" under a bold orange track line (Strava-style)
+//  - a white casing under a blue track line
 //  - vertex dots (draw mode)
-//  - a green start dot + orange current/head dot
+//  - a green start dot + blue current/head dot
 export function addRouteLayers(map) {
   map.addSource('route', { type: 'geojson', data: lineToGeoJSON([]) });
   map.addLayer({
@@ -139,13 +136,13 @@ export function addRouteLayers(map) {
   map.addLayer({
     id: 'route-line', type: 'line', source: 'route',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#fc4c02', 'line-width': 5 },
+    paint: { 'line-color': '#356AA0', 'line-width': 5 },
   });
 
   map.addSource('route-pts', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({
     id: 'route-dots', type: 'circle', source: 'route-pts',
-    paint: { 'circle-radius': 4, 'circle-color': '#fc4c02', 'circle-stroke-width': 1.5, 'circle-stroke-color': '#fff' },
+    paint: { 'circle-radius': 4, 'circle-color': '#356AA0', 'circle-stroke-width': 1.5, 'circle-stroke-color': '#fff' },
   });
 
   map.addSource('route-ends', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -153,7 +150,7 @@ export function addRouteLayers(map) {
     id: 'route-ends-layer', type: 'circle', source: 'route-ends',
     paint: {
       'circle-radius': 7,
-      'circle-color': ['match', ['get', 'kind'], 'start', '#16a34a', /* head */ '#fc4c02'],
+      'circle-color': ['match', ['get', 'kind'], 'start', '#16a34a', /* head */ '#356AA0'],
       'circle-stroke-width': 2.5,
       'circle-stroke-color': '#fff',
     },

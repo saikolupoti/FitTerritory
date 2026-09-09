@@ -1,217 +1,174 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
+import { formatDuration, formatPace } from '../activityPresentation';
 import RouteThumb from '../components/RouteThumb';
+import Icon from '../components/Icon';
+import Modal from '../components/Modal';
+import '../experience.css';
 
-function fmtDate(s) {
-  try { return new Date(s).toLocaleString(); } catch { return s; }
-}
-function fmtTime(sec) {
-  const s = Math.max(0, Math.floor(sec || 0));
-  const m = Math.floor(s / 60), r = s % 60;
-  return `${m}:${String(r).padStart(2, '0')}`;
-}
-function fmtPace(sec, meters) {
-  if (!meters || meters < 5) return '--';
-  const p = sec / (meters / 1000);
-  if (!isFinite(p) || p <= 0) return '--';
-  return `${fmtTime(p)} /km`;
+function formatDate(value, withTime = false) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Date unavailable';
+  return withTime ? date.toLocaleString() : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export default function MyBases() {
   const nav = useNavigate();
-  const [tab, setTab] = useState('bases');
-
-  const [bases, setBases] = useState([]);
+  const location = useLocation();
+  const [tab, setTab] = useState(location.state?.tab === 'walks' ? 'walks' : 'bases');
+  const [bases, setBases] = useState(null);
+  const [walks, setWalks] = useState(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
+  const [version, setVersion] = useState(0);
   const [openId, setOpenId] = useState(null);
-  const [history, setHistory] = useState({}); // id -> items
-
-  const [walks, setWalks] = useState([]);
-  const [walksLoaded, setWalksLoaded] = useState(false);
-  const [walksLoading, setWalksLoading] = useState(false);
-  const [detail, setDetail] = useState(null); // selected walk for the centered card
-
-  useEffect(() => { load(); }, []);
+  const [history, setHistory] = useState({});
+  const [historyError, setHistoryError] = useState('');
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [detail, setDetail] = useState(null);
+  const historyRequest = useRef(0);
 
   useEffect(() => {
-    if (tab === 'walks' && !walksLoaded) loadWalks();
-  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
+    setTab(location.state?.tab === 'walks' ? 'walks' : 'bases');
+  }, [location.key]);
 
-  async function load() {
+  useEffect(() => {
+    let active = true;
     setLoading(true); setErr('');
-    try {
-      const list = await api.myTerritories();
-      setBases(Array.isArray(list) ? list : []);
-    } catch (ex) {
-      setErr(ex.message);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function loadWalks() {
-    setWalksLoading(true); setErr('');
-    try {
-      const list = await api.myActivities(50);
-      setWalks(Array.isArray(list) ? list : []);
-      setWalksLoaded(true);
-    } catch (ex) {
-      setErr(ex.message);
-    } finally {
-      setWalksLoading(false);
-    }
-  }
-
-  async function toggle(id) {
-    if (openId === id) { setOpenId(null); return; }
-    setOpenId(id);
-    if (!history[id]) {
-      try {
-        const h = await api.territoryHistory(id);
-        setHistory((prev) => ({ ...prev, [id]: h || [] }));
-      } catch {
-        setHistory((prev) => ({ ...prev, [id]: [] }));
+    const request = tab === 'bases' ? api.myTerritories() : api.myActivities(50);
+    request.then((list) => {
+      if (active) {
+        if (tab === 'bases') setBases(list);
+        else setWalks(list);
       }
+    }).catch((error) => {
+      if (active) setErr(error.message);
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [tab, version]);
+
+  useEffect(() => () => { historyRequest.current++; }, []);
+
+  async function toggleHistory(id) {
+    historyRequest.current++;
+    if (openId === id) { setOpenId(null); return; }
+    setOpenId(id); setHistoryError('');
+    if (history[id]) { setHistoryLoading(false); return; }
+    const request = historyRequest.current;
+    setHistoryLoading(true);
+    try {
+      const entries = await api.territoryHistory(id);
+      if (request === historyRequest.current) setHistory((current) => ({ ...current, [id]: entries }));
+    } catch (error) {
+      if (request === historyRequest.current) setHistoryError(error.message);
+    } finally {
+      if (request === historyRequest.current) setHistoryLoading(false);
     }
   }
 
   return (
     <div className="wrap stack">
-      <div>
-        <h2 className="title">My Activity</h2>
-        <p className="subtitle">Your territories and the walks that claimed them.</p>
-      </div>
-
-      <div className="tabs">
-        <button className={`tab ${tab === 'bases' ? 'active' : ''}`} onClick={() => setTab('bases')}>
-          🏰 Bases
+      <header className="page-intro">
+        <span className="eyebrow">Built one walk at a time</span>
+        <h1>Your ground. Your progress.</h1>
+        <p>Your current bases and the routes you have recorded.</p>
+      </header>
+      <div className="tabs" role="group" aria-label="View bases or activities">
+        <button className={`tab ${tab === 'bases' ? 'active' : ''}`} aria-pressed={tab === 'bases'} onClick={() => setTab('bases')}>
+          <Icon name="bases" size={18} /> Bases
         </button>
-        <button className={`tab ${tab === 'walks' ? 'active' : ''}`} onClick={() => setTab('walks')}>
-          👣 Walks
+        <button className={`tab ${tab === 'walks' ? 'active' : ''}`} aria-pressed={tab === 'walks'} onClick={() => setTab('walks')}>
+          <Icon name="route" size={18} /> Activities
         </button>
       </div>
+      {loading && <p className="muted" role="status">Loading your {tab === 'bases' ? 'territory' : 'activities'}...</p>}
+      {err && <div className="notice error" role="alert">{err}
+        <button className="ghost" onClick={() => setVersion((value) => value + 1)}>Retry</button>
+      </div>}
 
-      {err && <div className="error">{err}</div>}
-
-      {tab === 'bases' && (
-        <>
-          {loading && <div className="muted">Loading…</div>}
-          {!loading && bases.length === 0 && (
-            <div className="panel center muted">
-              No bases yet. Walk a loop on the Map to claim your first one! 🚶
-            </div>
-          )}
-          {bases.map((b) => (
-            <div key={b.id} className="panel stack" style={{ gap: 10 }}>
-              <div
-                className="row base-open"
-                onClick={() => nav('/map', { state: { focus: { id: b.id, lat: b.centerLat, lng: b.centerLng } } })}
-                style={{ cursor: 'pointer' }}
-                title="View on map"
-              >
-                <div className="grow">
-                  <b>{b.name} <span className="muted" style={{ fontWeight: 400, fontSize: 12 }}>· view on map ›</span></b>
-                  <div className="muted" style={{ fontSize: 13 }}>
-                    {b.city || 'Unknown city'} · {b.distanceBand} km band
-                  </div>
-                </div>
-                <span className="pill">{Math.round(b.areaSqM).toLocaleString()} m²</span>
-              </div>
-              <div className="row" style={{ gap: 16 }}>
-                <div className="stat"><b>{b.captureCount}</b><span>captures</span></div>
-                <div className="stat"><b>{fmtDate(b.capturedAt).split(',')[0]}</b><span>claimed</span></div>
-                <button className="ghost" style={{ marginLeft: 'auto' }} onClick={() => toggle(b.id)}>
-                  {openId === b.id ? 'Hide history' : 'History'}
-                </button>
-              </div>
-
-              {openId === b.id && (
-                <div className="stack" style={{ gap: 6 }}>
-                  {(history[b.id] || []).length === 0 && <div className="muted">No history.</div>}
-                  {(history[b.id] || []).map((h) => (
-                    <div key={h.id} className="item" style={{ padding: 10 }}>
-                      <span className="pill">{h.action}</span>
-                      <div className="grow" style={{ fontSize: 13 }}>
-                        {h.action === 'Captured' && h.previousOwnerUsername
-                          ? <>{h.newOwnerUsername} took it from {h.previousOwnerUsername} ({h.overlapPercentage}%)</>
-                          : <>{h.newOwnerUsername}</>}
-                      </div>
-                      <span className="muted" style={{ fontSize: 12 }}>{fmtDate(h.capturedAt)}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
-        </>
-      )}
-
-      {tab === 'walks' && (
-        <>
-          {walksLoading && <div className="muted">Loading…</div>}
-          {walksLoaded && walks.length === 0 && (
-            <div className="panel center muted">
-              No walks recorded yet. Hit Record and go for a walk! 👟
-            </div>
-          )}
-          <div className="walk-grid">
-            {walks.map((w) => (
-              <div
-                key={w.id}
-                className="panel walk-row"
-                onClick={() => setDetail(w)}
-                style={{ cursor: 'pointer' }}
-                title="View walk"
-              >
-                <div className="walk-thumb">
-                  <RouteThumb coords={w.route} size={96} height={96} stroke={3} closeLoop={w.isClosedRoute} />
-                </div>
-                <div className="grow stack" style={{ gap: 8 }}>
-                  <div className="row">
-                    <b className="grow" style={{ fontSize: 15 }}>
-                      {w.activityType === 1 ? '🏃 Run' : '🚶 Walk'}
-                    </b>
-                    <span className="muted" style={{ fontSize: 12 }}>
-                      {fmtDate(w.endTime || w.startTime).split(',')[0]}
-                    </span>
-                  </div>
-                  <div className="row" style={{ gap: 16 }}>
-                    <div className="stat"><b>{(w.distanceMeters / 1000).toFixed(2)}</b><span>km</span></div>
-                    <div className="stat"><b>{fmtTime(w.durationSeconds)}</b><span>time</span></div>
-                    <div className="stat"><b>{fmtPace(w.durationSeconds, w.distanceMeters)}</b><span>pace</span></div>
-                    <div className="stat"><b>{w.isClosedRoute ? 'Yes' : 'No'}</b><span>loop</span></div>
-                  </div>
-                </div>
-              </div>
-            ))}
+      {tab === 'bases' && !loading && !err && <>
+        {bases?.length === 0 && <div className="panel empty-activity">
+          <Icon name="bases" size={36} /><h3>Your first base starts with a walk.</h3>
+          <p>Open routes can claim ribbon territory. You do not need to return to your starting point.</p>
+          <button onClick={() => nav('/record', { state: { activityType: 0 } })}>Start a walk <Icon name="arrow-right" size={18} /></button>
+        </div>}
+        {bases?.map((base) => <section key={base.id} className="panel stack">
+          <button className="base-summary-button" onClick={() => nav('/map', {
+            state: { focus: { id: base.id, lat: base.centerLat, lng: base.centerLng } },
+          })}>
+            <Icon name="bases" size={26} />
+            <div className="grow"><strong>{base.name}</strong><small>{base.city || 'City not set'} · View on map</small></div>
+            <Icon name="chevron-right" size={18} />
+          </button>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <span className="pill">{Math.round(base.areaSqM).toLocaleString()} m² held</span>
+            <span className="pill">{base.captureCount} captures</span>
+            <span className="muted" style={{ fontSize: 12 }}>Updated {formatDate(base.capturedAt)}</span>
           </div>
-        </>
-      )}
+          <button className="ghost" aria-expanded={openId === base.id} onClick={() => toggleHistory(base.id)}>
+            {openId === base.id ? 'Hide territory history' : 'Territory history'}
+          </button>
+          {openId === base.id && <div className="stack">
+            {historyLoading && <p className="muted" role="status">Loading history...</p>}
+            {historyError && <p className="error" role="alert">{historyError} Close and reopen history to retry.</p>}
+            {!historyLoading && !historyError && history[base.id]?.length === 0 && <p className="muted">No history entries available.</p>}
+            {history[base.id]?.map((entry) => <div key={entry.id} className="item" style={{ flexWrap: 'wrap' }}>
+              <span className="pill">{entry.action === 'Defended' ? 'Updated' : entry.action}</span>
+              <span className="grow">{entry.newOwnerUsername}{entry.previousOwnerUsername && ` took over from ${entry.previousOwnerUsername}`}</span>
+              <time className="muted" style={{ fontSize: 12 }}>{formatDate(entry.capturedAt, true)}</time>
+            </div>)}
+          </div>}
+        </section>)}
+      </>}
 
-      {detail && (
-        <div className="result-overlay" onClick={() => setDetail(null)}>
-          <div className="result-modal stack" style={{ gap: 12 }} onClick={(e) => e.stopPropagation()}>
-            <div className="row">
-              <b className="grow" style={{ fontSize: 17 }}>
-                {detail.activityType === 1 ? '🏃 Run' : '🚶 Walk'} · {fmtDate(detail.endTime || detail.startTime).split(',')[0]}
-              </b>
-              <button className="ghost" onClick={() => setDetail(null)}>✕</button>
+      {tab === 'walks' && !loading && !err && <>
+        {walks?.length === 0 && <div className="panel empty-activity">
+          <Icon name="walk" size={36} /><h3>Make your first move.</h3>
+          <p>A short walk is a good place to start. Your accepted routes will appear here.</p>
+          <button onClick={() => nav('/record')}>Record an activity</button>
+        </div>}
+        {walks?.length > 0 && <p className="muted" style={{ fontSize: 12, margin: 0 }}>Your latest {walks.length} completed activities</p>}
+        <div className="walk-grid">
+          {walks?.map((walk) => <button key={walk.id} className="panel walk-row history-row" onClick={() => setDetail(walk)}>
+            <div className="walk-thumb"><RouteThumb coords={walk.route} size={80} height={80} stroke={3} /></div>
+            <div className="grow stack" style={{ gap: 8 }}>
+              <div className="activity-history-head">
+                <strong><Icon name={walk.activityType === 1 ? 'run' : 'walk'} size={16} />{walk.activityType === 1 ? 'Run' : 'Walk'}</strong>
+                <time>{formatDate(walk.endTime || walk.startTime)}</time>
+              </div>
+              <div className="history-numbers">
+                <div>{(walk.distanceMeters / 1000).toFixed(2)}<span>km</span></div>
+                <div>{formatDuration(walk.durationSeconds)}<span>time</span></div>
+                <div>{formatPace(walk.durationSeconds, walk.distanceMeters)}<span>/km</span></div>
+              </div>
+              <span className="history-route-type">{walk.isClosedRoute ? 'Closed-route bonus qualified' : 'Recorded route'}</span>
             </div>
-            <div className="route-thumb-wrap">
-              <RouteThumb coords={detail.route} size={240} height={170} closeLoop={detail.isClosedRoute} />
-            </div>
-            <div className="stat-grid">
-              <div className="stat"><b>{(detail.distanceMeters / 1000).toFixed(2)}</b><span>km</span></div>
-              <div className="stat"><b>{fmtTime(detail.durationSeconds)}</b><span>time</span></div>
-              <div className="stat"><b>{fmtPace(detail.durationSeconds, detail.distanceMeters)}</b><span>pace</span></div>
-              <div className="stat"><b>{detail.isClosedRoute ? 'Yes' : 'No'}</b><span>loop</span></div>
-            </div>
-            <button onClick={() => setDetail(null)}>Close</button>
-          </div>
+          </button>)}
         </div>
-      )}
+      </>}
+
+      {detail && <Modal title={formatDate(detail.endTime || detail.startTime)} onClose={() => setDetail(null)}>
+        <div className="history-detail-heading"><Icon name={detail.activityType === 1 ? 'run' : 'walk'} />
+          <h3>{detail.activityType === 1 ? 'Run' : 'Walk'} saved</h3>
+        </div>
+        <div className="result-route"><RouteThumb coords={detail.route} size={360} height={220} /></div>
+        <dl className="result-metrics">
+          <div><dt>Accepted distance</dt><dd>{(detail.distanceMeters / 1000).toFixed(2)} <small>km</small></dd></div>
+          <div><dt>Activity time</dt><dd>{formatDuration(detail.durationSeconds)}</dd></div>
+          <div><dt>Average pace</dt><dd>{formatPace(detail.durationSeconds, detail.distanceMeters)} <small>/km</small></dd></div>
+          <div><dt>Accepted metres</dt><dd>{Math.floor(detail.distanceMeters).toLocaleString()} <small>m</small></dd></div>
+        </dl>
+        <p className="route-context">{detail.isClosedRoute ? 'Qualified for the closed-route bonus.' : 'Did not qualify for a closed-route bonus.'}
+          {' '}This does not indicate whether a base was awarded. Open routes can claim ribbon territory too.
+        </p>
+        <div className="dialog-actions">
+          <button className="secondary" onClick={() => { setDetail(null); setTab('bases'); }}>View current bases</button>
+          <button onClick={() => setDetail(null)}>Done</button>
+        </div>
+      </Modal>}
     </div>
   );
 }

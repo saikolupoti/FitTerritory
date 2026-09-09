@@ -44,7 +44,7 @@ public class ActivityService : IActivityService
         return activity.Id;
     }
 
-    public async Task AddPointsAsync(Guid userId, Guid activityId, UploadPointsRequest request)
+    public async Task AddPointsAsync(Guid userId, Guid activityId, UploadPointsRequest request, bool replace = false)
     {
         var activity = await _db.Activities
             .FirstOrDefaultAsync(a => a.Id == activityId && a.UserId == userId)
@@ -52,6 +52,21 @@ public class ActivityService : IActivityService
 
         if (activity.Status != ActivityStatus.Recording)
             throw new InvalidOperationException("Activity is not recording.");
+
+        if (request.Points is null || request.Points.Count == 0)
+            throw new InvalidOperationException("At least one GPS point is required.");
+
+        if (request.Points.Any(p =>
+            !double.IsFinite(p.Lat) || !double.IsFinite(p.Lng) ||
+            p.Lat < -90 || p.Lat > 90 || p.Lng < -180 || p.Lng > 180))
+            throw new InvalidOperationException("GPS coordinates are invalid.");
+
+        // PUT replaces the final batch so retrying a lost upload response cannot append it twice.
+        if (replace)
+        {
+            var existing = await _db.ActivityPoints.Where(p => p.ActivityId == activity.Id).ToListAsync();
+            _db.ActivityPoints.RemoveRange(existing);
+        }
 
         foreach (var p in request.Points)
         {
@@ -76,9 +91,10 @@ public class ActivityService : IActivityService
             .FirstOrDefaultAsync(a => a.Id == activityId && a.UserId == userId)
             ?? throw new InvalidOperationException("Activity not found.");
 
-        // Idempotency: if already completed, return the stored result.
-        if (activity.Status == ActivityStatus.Completed)
-            return Build(activity, 0);
+        // Older activities do not store the original reward receipt. Mark replays explicitly
+        // rather than presenting zero points and no territory as the original result.
+        if (activity.Status is ActivityStatus.Completed or ActivityStatus.Rejected)
+            return Build(activity, 0, isReplay: true);
 
         var rawPoints = await _db.ActivityPoints
             .Where(p => p.ActivityId == activity.Id)
@@ -108,7 +124,9 @@ public class ActivityService : IActivityService
         // Anti-cheat: only human walking/running pace is allowed. Mock points (Draw
         // testing on a laptop) are exempt so the developer can still try the game.
         var user = await _db.Users.FindAsync(userId);
-        var reject = CheckSpeed(points, activity.DistanceMeters, activity.DurationSeconds);
+        var reject = points.Count < 2 || activity.DistanceMeters <= 0
+            ? "No usable walking route was recorded. This activity earned no points or territory."
+            : CheckSpeed(points, activity.DistanceMeters, activity.DurationSeconds);
         if (reject != null)
         {
             activity.Status = ActivityStatus.Rejected;
@@ -121,14 +139,21 @@ public class ActivityService : IActivityService
         if (activity.IsClosedRoute)
             earned += _cfg.ClosedRouteBonus;
 
-        // Any walk of at least the minimum distance claims territory (hex cells
-        // along the path; a closed loop also fills the cells it encloses).
+        // Open walks claim a ribbon; genuine loops also fill the enclosed area.
         TerritoryResult? territory = null;
         if (activity.DistanceMeters >= _cfg.MinClaimDistanceMeters)
         {
             territory = await _territories.ProcessLoopAsync(activity, points);
             if (territory != null)
                 earned += territory.BonusPoints;
+        }
+
+        if (territory == null)
+        {
+            var reason = activity.DistanceMeters < _cfg.MinClaimDistanceMeters
+                ? $"No territory claimed: the accepted distance is below the {_cfg.MinClaimDistanceMeters:0.##} m minimum. Open routes count too; a loop is not required."
+                : "No territory claimed: a usable territory could not be formed from the accepted route.";
+            note = string.IsNullOrEmpty(note) ? reason : $"{note} {reason}";
         }
 
         if (user != null)
@@ -141,6 +166,25 @@ public class ActivityService : IActivityService
         await _db.SaveChangesAsync();
 
         return Build(activity, earned, territory, user?.StreakCount ?? 0, note);
+    }
+
+    public async Task<ActivitySummaryResponse> GetSummaryAsync(Guid userId, DateTimeOffset from, DateTimeOffset to)
+    {
+        if (to <= from || (to - from).TotalHours > 26)
+            throw new InvalidOperationException("Choose a valid day interval of no more than 26 hours.");
+
+        var start = from.UtcDateTime;
+        var end = to.UtcDateTime;
+        return await _db.Activities.AsNoTracking()
+            .Where(a => a.UserId == userId && a.Status == ActivityStatus.Completed)
+            .GroupBy(a => 1)
+            .Select(g => new ActivitySummaryResponse(
+                g.Sum(a => a.EndTime >= start && a.EndTime < end ? a.DistanceMeters : 0),
+                g.Sum(a => a.EndTime >= start && a.EndTime < end ? a.DurationSeconds : 0),
+                g.Count(a => a.EndTime >= start && a.EndTime < end),
+                g.Sum(a => a.DistanceMeters),
+                g.Count()))
+            .FirstOrDefaultAsync() ?? new ActivitySummaryResponse(0, 0, 0, 0, 0);
     }
 
     public async Task<IReadOnlyList<ActivityHistoryItem>> GetMineAsync(Guid userId, int limit = 50)
@@ -334,7 +378,9 @@ public class ActivityService : IActivityService
     };
 
     private static CompleteActivityResponse Build(
-        Activity a, int earned, TerritoryResult? territory = null, int streak = 0, string? note = null) =>
+        Activity a, int earned, TerritoryResult? territory = null, int streak = 0, string? note = null,
+        bool isReplay = false) =>
         new(a.Id, a.DistanceMeters, a.DurationSeconds, a.IsClosedRoute, earned,
-            a.Status.ToString(), territory, streak, a.RejectReason, note);
+            a.Status.ToString(), territory, streak, a.RejectReason, note,
+            a.RouteLine?.Coordinates.Select(c => new[] { c.X, c.Y }).ToList(), isReplay);
 }

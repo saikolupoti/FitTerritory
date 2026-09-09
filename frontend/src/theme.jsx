@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useState, useCal
 const KEY = 'ft-theme';
 const NIGHT_START = 19; // 19:00 -> dark
 const DAY_START = 7;    // 07:00 -> light
+const MODES = ['auto', 'light', 'dark'];
 
 // Resolve what 'auto' means right now based on local time.
 export function timeTheme(d = new Date()) {
@@ -18,8 +19,14 @@ function resolve(mode) {
 const ThemeCtx = createContext(null);
 
 export function ThemeProvider({ children }) {
-  const [mode, setMode] = useState(() => {
-    try { return localStorage.getItem(KEY) || 'auto'; } catch { return 'auto'; }
+  const [mode, updateMode] = useState(() => {
+    try {
+      const stored = localStorage.getItem(KEY);
+      return MODES.includes(stored) ? stored : 'auto';
+    } catch (error) {
+      console.warn('Unable to read the saved appearance preference.', error);
+      return 'auto';
+    }
   });
   const [effective, setEffective] = useState(() => resolve(mode));
 
@@ -28,23 +35,43 @@ export function ThemeProvider({ children }) {
     const eff = resolve(mode);
     setEffective(eff);
     document.documentElement.dataset.theme = eff;
-    try { localStorage.setItem(KEY, mode); } catch { /* ignore */ }
+    try { localStorage.setItem(KEY, mode); } catch (error) {
+      console.warn('Unable to save the appearance preference on this device.', error);
+    }
   }, [mode]);
 
-  // While in 'auto', re-check every 5 min so the theme flips at dawn/dusk.
+  // Schedule the local clock boundary and catch up after a suspended tab resumes.
   useEffect(() => {
     if (mode !== 'auto') return;
+    let timer;
     const tick = () => {
+      clearTimeout(timer);
       const eff = timeTheme();
       setEffective(eff);
       document.documentElement.dataset.theme = eff;
+      const now = new Date();
+      const nextHour = new Date(now);
+      nextHour.setHours(now.getHours() + 1, 0, 0, 0);
+      timer = setTimeout(tick, nextHour.getTime() - now.getTime());
     };
-    const id = setInterval(tick, 5 * 60 * 1000);
-    return () => clearInterval(id);
+    const onVisible = () => { if (!document.hidden) tick(); };
+    tick();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', tick);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', tick);
+    };
   }, [mode]);
 
+  const setMode = useCallback((next) => {
+    if (!MODES.includes(next)) throw new Error(`Unsupported appearance mode: ${next}`);
+    updateMode(next);
+  }, []);
+
   const cycle = useCallback(() => {
-    setMode((m) => (m === 'auto' ? 'light' : m === 'light' ? 'dark' : 'auto'));
+    updateMode((m) => (m === 'auto' ? 'light' : m === 'light' ? 'dark' : 'auto'));
   }, []);
 
   return (

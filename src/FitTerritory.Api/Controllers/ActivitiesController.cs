@@ -1,8 +1,10 @@
 using FitTerritory.Application.Dtos.Activities;
 using FitTerritory.Application.Interfaces;
+using FitTerritory.Application.Common;
 using FitTerritory.Api.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace FitTerritory.Api.Controllers;
 
@@ -12,8 +14,26 @@ namespace FitTerritory.Api.Controllers;
 public class ActivitiesController : ControllerBase
 {
     private readonly IActivityService _activities;
+    private readonly ActivitySettings _settings;
 
-    public ActivitiesController(IActivityService activities) => _activities = activities;
+    public ActivitiesController(IActivityService activities, IOptions<ActivitySettings> settings)
+    {
+        _activities = activities;
+        _settings = settings.Value;
+    }
+
+    [HttpGet("rules")]
+    public IActionResult Rules() => Ok(new
+    {
+        _settings.MinClaimDistanceMeters,
+        _settings.MaxAccuracyMeters,
+        _settings.VehicleSpeedMps,
+        _settings.SpeedWindowSeconds
+    });
+
+    [HttpGet("summary")]
+    public async Task<IActionResult> Summary([FromQuery] DateTimeOffset from, [FromQuery] DateTimeOffset to)
+        => Ok(await _activities.GetSummaryAsync(User.GetUserId(), from, to));
 
     [HttpPost("start")]
     public async Task<IActionResult> Start(StartActivityRequest request)
@@ -26,6 +46,13 @@ public class ActivitiesController : ControllerBase
     public async Task<IActionResult> UploadPoints(Guid id, UploadPointsRequest request)
     {
         await _activities.AddPointsAsync(User.GetUserId(), id, request);
+        return NoContent();
+    }
+
+    [HttpPut("{id:guid}/points")]
+    public async Task<IActionResult> ReplacePoints(Guid id, UploadPointsRequest request)
+    {
+        await _activities.AddPointsAsync(User.GetUserId(), id, request, replace: true);
         return NoContent();
     }
 

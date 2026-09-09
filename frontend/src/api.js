@@ -51,10 +51,15 @@ export const api = {
   updateProfile: (payload) => request('/auth/profile', { method: 'PUT', body: payload }),
 
   // ---- Activities ----
+  activityRules: () => request('/activities/rules'),
+  activitySummary: (from, to) =>
+    request(`/activities/summary?${new URLSearchParams({ from, to })}`),
   startActivity: (activityType) =>
     request('/activities/start', { method: 'POST', body: { activityType } }),
   uploadPoints: (activityId, points) =>
     request(`/activities/${activityId}/points`, { method: 'POST', body: { points } }),
+  replacePoints: (activityId, points) =>
+    request(`/activities/${activityId}/points`, { method: 'PUT', body: { points } }),
   completeActivity: (activityId) =>
     request(`/activities/${activityId}/complete`, { method: 'POST' }),
   myActivities: (limit = 50) => request(`/activities/mine?limit=${limit}`),

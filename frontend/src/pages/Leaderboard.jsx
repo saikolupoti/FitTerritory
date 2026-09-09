@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
+import Icon from '../components/Icon.jsx';
 
 const METRICS = [
-  { key: 'points', label: '⭐ Points', unit: '' },
-  { key: 'distance', label: '📏 Distance', unit: 'km' },
-  { key: 'bases', label: '🏰 Bases', unit: '' },
+  { key: 'points', label: 'Points', icon: 'trophy', unit: '' },
+  { key: 'distance', label: 'Distance', icon: 'distance', unit: 'km' },
+  { key: 'bases', label: 'Bases', icon: 'bases', unit: '' },
 ];
 
 export default function Leaderboard({ embedded = false }) {
@@ -14,21 +15,25 @@ export default function Leaderboard({ embedded = false }) {
   const [scope, setScope] = useState('global');
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [reload, setReload] = useState(0);
 
-  useEffect(() => { load(); }, [metric, scope]);
-
-  async function load() {
-    setLoading(true); setErr('');
-    try {
-      const res = await api.leaderboard(metric, scope, null, 20);
-      setData(res);
-    } catch (ex) {
-      setErr(ex.message);
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      setLoading(true); setErr(''); setData(null);
+      try {
+        const res = await api.leaderboard(metric, scope, null, 20);
+        if (active) setData({ ...res, metric, scope });
+      } catch (ex) {
+        if (active) setErr(ex.message || 'Unable to load the leaderboard.');
+      } finally {
+        if (active) setLoading(false);
+      }
     }
-  }
+    load();
+    return () => { active = false; };
+  }, [metric, scope, reload]);
 
   const unit = METRICS.find((m) => m.key === metric)?.unit || '';
 
@@ -36,25 +41,27 @@ export default function Leaderboard({ embedded = false }) {
     <div className={embedded ? 'stack' : 'wrap stack'}>
       <div>
         <h2 className="title" style={embedded ? { fontSize: 20 } : undefined}>Leaderboard</h2>
-        {!embedded && <p className="subtitle">See who rules the streets.</p>}
+        {!embedded && <p className="subtitle">A little friendly competition, one outing at a time.</p>}
       </div>
 
-      <div className="tabs">
+      <div className="tabs" role="group" aria-label="Leaderboard metric">
         {METRICS.map((m) => (
-          <button key={m.key} className={metric === m.key ? 'active' : ''} onClick={() => setMetric(m.key)}>
-            {m.label}
+          <button key={m.key} className={metric === m.key ? 'active' : ''} aria-pressed={metric === m.key} onClick={() => setMetric(m.key)}>
+            <Icon name={m.icon} size={16} /> {m.label}
           </button>
         ))}
       </div>
-      <div className="tabs">
-        <button className={scope === 'global' ? 'active' : ''} onClick={() => setScope('global')}>🌍 Global</button>
-        <button className={scope === 'city' ? 'active' : ''} onClick={() => setScope('city')}>🏙️ My City</button>
+      <div className="tabs" role="group" aria-label="Leaderboard area">
+        <button className={scope === 'global' ? 'active' : ''} aria-pressed={scope === 'global'} onClick={() => setScope('global')}><Icon name="map" size={16} /> Global</button>
+        <button className={scope === 'city' ? 'active' : ''} aria-pressed={scope === 'city'} onClick={() => setScope('city')}><Icon name="location" size={16} /> My city</button>
       </div>
 
-      {loading && <div className="muted">Loading…</div>}
-      {err && <div className="error">{err}</div>}
+      {loading && <div className="muted" role="status">Loading leaderboard...</div>}
+      {err && <div className="stack"><div className="error" role="alert">{err}</div>
+        <button className="secondary" onClick={() => setReload((value) => value + 1)}><Icon name="refresh" /> Try again</button>
+      </div>}
 
-      {data && (
+      {data && data.metric === metric && data.scope === scope && !loading && (
         <div className="stack">
           {data.city && <div className="muted">City: {data.city}</div>}
           {data.entries.length === 0 && <div className="panel center muted">No entries yet.</div>}
@@ -62,7 +69,7 @@ export default function Leaderboard({ embedded = false }) {
             const isMe = e.userId === user?.userId;
             const rankClass = e.rank <= 3 ? `rank g${e.rank}` : 'rank';
             return (
-              <div key={`${e.userId}-${e.rank}`} className="item" style={isMe ? { borderColor: 'var(--accent)' } : undefined}>
+              <div key={`${e.userId}-${e.rank}`} className="item leaderboard-entry" style={isMe ? { borderColor: 'var(--primary)', background: 'var(--primary-soft)' } : undefined}>
                 <div className={rankClass}>{e.rank}</div>
                 <div className="grow">
                   <b>{e.username}{isMe ? ' (you)' : ''}</b>

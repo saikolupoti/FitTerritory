@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import maplibregl from 'maplibre-gl';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
 import { useTheme } from '../theme.jsx';
+import Icon from '../components/Icon.jsx';
 import { basemapStyle, applyBasemap, DEFAULT_CENTER, territoriesToGeoJSON, addTerritoryLayers, attachTerritoryPopup } from '../mapConfig';
 
 export default function MapView() {
@@ -11,22 +12,30 @@ export default function MapView() {
   const { effective } = useTheme();
   const location = useLocation();
   const focus = location.state?.focus; // { id, lat, lng } when opened from a base card
+  const focusLat = focus?.lat;
+  const focusLng = focus?.lng;
   const mapRef = useRef(null);
   const containerRef = useRef(null);
+  const requestRef = useRef(0);
+  const initialTheme = useRef(effective);
   const [nearby, setNearby] = useState([]);
   const [err, setErr] = useState('');
+  const [mapError, setMapError] = useState('');
+  const [locationNote, setLocationNote] = useState('');
+  const [ready, setReady] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: basemapStyle(effective),
+      style: basemapStyle(initialTheme.current),
       center: DEFAULT_CENTER,
       zoom: 14,
     });
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
 
-    // Live "you are here" dot — auto-centers on open.
+    // Location is requested only by this map's controls or initial nearby search.
     const geolocate = new maplibregl.GeolocateControl({
       positionOptions: { enableHighAccuracy: true },
       trackUserLocation: true,
@@ -35,52 +44,75 @@ export default function MapView() {
     });
     map.addControl(geolocate, 'top-right');
     geolocate.on('error', (e) =>
-      setErr(`Location: ${e?.message || 'blocked'}. Allow location access to see your position.`));
+      setLocationNote(`Location: ${e?.message || 'unavailable'}. Allow location access to see your position.`));
+    geolocate.on('geolocate', () => setLocationNote(''));
+    map.on('error', (event) => {
+      console.warn('Map rendering failed.', event.error);
+      setMapError('Some map content could not be loaded. Check your connection and reopen the map to retry.');
+    });
 
     map.on('load', () => {
       map.resize();
       addTerritoryLayers(map);
       attachTerritoryPopup(map, maplibregl.Popup);
-      load();
+      setReady(true);
     });
 
     const ro = new ResizeObserver(() => map.resize());
     ro.observe(containerRef.current);
-    return () => { ro.disconnect(); map.remove(); };
+    return () => {
+      requestRef.current += 1;
+      ro.disconnect();
+      mapRef.current = null;
+      map.remove();
+    };
   }, []);
 
   // React to theme changes by swapping the basemap tiles (light <-> dark).
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (map.isStyleLoaded()) applyBasemap(map, effective);
-    else map.once('load', () => applyBasemap(map, effective));
-  }, [effective]);
+    if (ready) applyBasemap(map, effective);
+  }, [effective, ready]);
 
-  async function load() {
+  const load = useCallback(async () => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || !ready) return;
+    const request = ++requestRef.current;
+    const isCurrent = () => request === requestRef.current && mapRef.current === map;
+    setLoading(true);
+    setErr('');
+    setLocationNote('');
     try {
-      const mine = await api.myTerritories().catch(() => []);
+      const mine = await api.myTerritories();
+      if (!isCurrent()) return;
 
       // Query "nearby" around the focused base, the user's real location, or
       // their first base — not the map's default center.
       let center = map.getCenter();
-      if (focus) {
-        center = { lat: focus.lat, lng: focus.lng };
+      if (Number.isFinite(focusLat) && Number.isFinite(focusLng)) {
+        center = { lat: focusLat, lng: focusLng };
       } else if (mine && mine.length) {
         center = { lat: mine[0].centerLat, lng: mine[0].centerLng };
       } else {
-        const gps = await new Promise((resolve) =>
-          navigator.geolocation?.getCurrentPosition(
-            (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
-            () => resolve(null),
-            { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
-          ) ?? resolve(null));
-        if (gps) center = gps;
+        const gps = await new Promise((resolve) => {
+          if (!navigator.geolocation) {
+            resolve({ error: 'Location is not supported in this browser.' });
+            return;
+          }
+          navigator.geolocation.getCurrentPosition(
+            (position) => resolve({ lat: position.coords.latitude, lng: position.coords.longitude }),
+            (error) => resolve({ error: error.message || 'Location is unavailable.' }),
+            { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 },
+          );
+        });
+        if (!isCurrent()) return;
+        if (gps.error) setLocationNote(`${gps.error} Showing bases around the current map center.`);
+        else center = gps;
       }
 
-      const near = await api.nearbyTerritories(center.lat, center.lng, 5000).catch(() => []);
+      const near = await api.nearbyTerritories(center.lat, center.lng, 5000);
+      if (!isCurrent()) return;
 
       const byId = new Map();
       (near || []).forEach((t) => byId.set(t.id, t));
@@ -90,21 +122,28 @@ export default function MapView() {
       setNearby(near || []);
 
       // Always frame what we're showing so bases are never off-screen.
-      if (focus) {
-        map.flyTo({ center: [focus.lng, focus.lat], zoom: 16, essential: true });
+      if (Number.isFinite(focusLat) && Number.isFinite(focusLng)) {
+        map.flyTo({ center: [focusLng, focusLat], zoom: 16 });
       } else if (all.length) {
         const b = new maplibregl.LngLatBounds();
         let any = false;
         all.forEach((t) => (t.boundary || []).forEach((c) => { b.extend(c); any = true; }));
         if (any) map.fitBounds(b, { padding: 70, maxZoom: 16, duration: 700 });
-        else map.flyTo({ center: [center.lng, center.lat], zoom: 15, essential: true });
+        else map.flyTo({ center: [center.lng, center.lat], zoom: 15 });
       } else {
-        map.flyTo({ center: [center.lng, center.lat], zoom: 15, essential: true });
+        map.flyTo({ center: [center.lng, center.lat], zoom: 15 });
       }
     } catch (ex) {
-      setErr(ex.message);
+      if (isCurrent()) setErr(ex.message || 'Unable to load nearby bases.');
+    } finally {
+      if (isCurrent()) setLoading(false);
     }
-  }
+  }, [ready, focusLat, focusLng, user?.userId]);
+
+  useEffect(() => {
+    if (ready) load();
+    return () => { requestRef.current += 1; };
+  }, [ready, load]);
 
   function focusBase(t) {
     mapRef.current?.flyTo({ center: [t.centerLng, t.centerLat], zoom: 16 });
@@ -114,10 +153,12 @@ export default function MapView() {
     <div className="wrap stack" style={{ gap: 14 }}>
       <div className="row">
         <div className="grow">
-          <h2 className="title">Explore</h2>
+          <h1 className="title">Explore</h1>
           <p className="subtitle" style={{ marginBottom: 0 }}>Bases around you.</p>
         </div>
-        <button className="secondary" onClick={load}>↻ Refresh</button>
+        <button className="secondary" onClick={load} disabled={!ready || loading}>
+          <Icon name="refresh" size={18} /> Refresh
+        </button>
       </div>
 
       <div className="map-panel">
@@ -127,12 +168,22 @@ export default function MapView() {
             <span><i className="sw red" /> Rivals</span>
           </div>
           <div className="grow" />
-          <span className="pill">{nearby.length} nearby</span>
+          <span className="pill">{loading ? 'Loading...' : err ? 'Not updated' : `${nearby.length} nearby`}</span>
         </div>
-        <div ref={containerRef} className="map-embed" />
+        <div ref={containerRef} className="map-embed" role="region" aria-label="Map of nearby territories" />
       </div>
 
-      {err && <div className="panel error">{err}</div>}
+      {loading && <div className="muted" role="status">{ready ? 'Finding nearby bases...' : 'Loading the map...'}</div>}
+      {err && <div className="panel error" role="alert">{err} {nearby.length > 0 && 'Previously loaded bases are shown below.'}</div>}
+      {mapError && <div className="panel error" role="alert">{mapError}</div>}
+      {locationNote && <div className="panel muted" role="status"><Icon name="location" size={16} /> {locationNote}</div>}
+      {ready && !loading && !err && nearby.length === 0 && (
+        <div className="panel stack center map-empty">
+          <Icon name="map" size={28} />
+          <b>No nearby bases yet</b>
+          <span className="muted">Record a closed-loop walk or run to claim your first territory.</span>
+        </div>
+      )}
 
       {nearby.length > 0 && (
         <div className="stack">
@@ -140,18 +191,19 @@ export default function MapView() {
           {nearby.map((t) => {
             const mine = t.ownerUserId === user?.userId;
             return (
-              <div key={t.id} className="item" onClick={() => focusBase(t)} style={{ cursor: 'pointer' }}>
-                <div className="rank" style={{ background: mine ? 'rgba(22,163,74,.12)' : 'rgba(239,68,68,.12)' }}>
-                  {mine ? '🟢' : '🔴'}
-                </div>
-                <div className="grow">
+              <button key={t.id} className="item nearby-base" onClick={() => focusBase(t)}
+                aria-label={`Show ${t.name} on map, ${mine ? 'your base' : 'rival base'}`}>
+                <span className={`rank ${mine ? 'mine' : 'rival'}`}>
+                  <Icon name="bases" />
+                </span>
+                <span className="grow">
                   <b>{t.name}</b>
-                  <div className="muted" style={{ fontSize: 12 }}>
+                  <span className="muted" style={{ display: 'block', fontSize: 12 }}>
                     {mine ? 'You' : t.ownerUsername || 'Rival'} · {t.city || '—'}
-                  </div>
-                </div>
+                  </span>
+                </span>
                 <span className="pill">{Math.round(t.areaSqM).toLocaleString()} m²</span>
-              </div>
+              </button>
             );
           })}
         </div>

@@ -12,4 +12,6 @@ public record CompleteActivityResponse(
     TerritoryResult? Territory = null,
     int StreakCount = 0,
     string? RejectReason = null,
-    string? Note = null);
+    string? Note = null,
+    IReadOnlyList<double[]>? Route = null,
+    bool IsReplay = false);

@@ -1,6 +1,6 @@
 // Lightweight SVG thumbnail of a walked route — no map tiles, no cost.
 // Normalises [lng,lat] coords into the SVG box (with a margin) and draws the
-// path Strava-style: a soft casing under a bright orange line, plus start/end
+// path with a soft casing under a blue line, plus start/end
 // dots. Used on the finish card and in walk history.
 
 export default function RouteThumb({ coords = [], size = 180, height, stroke = 4, closeLoop = false }) {
@@ -9,7 +9,7 @@ export default function RouteThumb({ coords = [], size = 180, height, stroke = 4
 
   if (!coords || coords.length < 2) {
     return (
-      <svg width={size} height={h} className="route-thumb" viewBox={`0 0 ${size} ${h}`}>
+      <svg width={size} height={h} className="route-thumb" viewBox={`0 0 ${size} ${h}`} role="img" aria-label="No recorded route">
         <rect x="0" y="0" width={size} height={h} rx="12" className="route-thumb-bg" />
         <text x="50%" y="50%" textAnchor="middle" dominantBaseline="middle" className="route-thumb-empty">
           no track
@@ -45,7 +45,7 @@ export default function RouteThumb({ coords = [], size = 180, height, stroke = 4
   const end = pts[pts.length - 1];
 
   return (
-    <svg width={size} height={h} className="route-thumb" viewBox={`0 0 ${size} ${h}`}>
+    <svg width={size} height={h} className="route-thumb" viewBox={`0 0 ${size} ${h}`} role="img" aria-label="Recorded activity route">
       <rect x="0" y="0" width={size} height={h} rx="12" className="route-thumb-bg" />
       <path d={d} className="route-thumb-casing" fill="none"
         strokeWidth={stroke + 3} strokeLinejoin="round" strokeLinecap="round" />
