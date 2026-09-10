@@ -26,6 +26,7 @@ public class ActivitiesController : ControllerBase
     public IActionResult Rules() => Ok(new
     {
         _settings.MinClaimDistanceMeters,
+        _settings.AllowMockActivities,
         _settings.MaxAccuracyMeters,
         _settings.VehicleSpeedMps,
         _settings.SpeedWindowSeconds

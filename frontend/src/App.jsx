@@ -88,6 +88,7 @@ function Shell({ children }) {
 }
 
 export default function App() {
+  const { user } = useAuth();
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
@@ -95,7 +96,7 @@ export default function App() {
 
       <Route path="/" element={<RequireAuth><Shell><Home /></Shell></RequireAuth>} />
       <Route path="/map" element={<RequireAuth><Shell><MapView /></Shell></RequireAuth>} />
-      <Route path="/record" element={<RequireAuth><Shell><Record /></Shell></RequireAuth>} />
+      <Route path="/record" element={<RequireAuth><Shell><Record key={user?.userId} /></Shell></RequireAuth>} />
       <Route path="/bases" element={<RequireAuth><Shell><MyBases /></Shell></RequireAuth>} />
       <Route path="/profile" element={<RequireAuth><Shell><Profile /></Shell></RequireAuth>} />
       <Route path="/alerts" element={<RequireAuth><Shell><Notifications /></Shell></RequireAuth>} />

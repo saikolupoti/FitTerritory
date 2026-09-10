@@ -14,4 +14,5 @@ public record CompleteActivityResponse(
     string? RejectReason = null,
     string? Note = null,
     IReadOnlyList<double[]>? Route = null,
-    bool IsReplay = false);
+    bool IsReplay = false,
+    bool HasOriginalReceipt = true);

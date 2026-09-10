@@ -9,6 +9,8 @@ public class NotificationService : INotificationService
 {
     private readonly IAppDbContext _db;
     private readonly IPushSender _push;
+    private readonly List<(string DeviceToken, string Title, string Body,
+        IReadOnlyDictionary<string, string> Data)> _pendingPushes = new();
 
     public NotificationService(IAppDbContext db, IPushSender push)
     {
@@ -33,7 +35,7 @@ public class NotificationService : INotificationService
         _db.Notifications.Add(notification);
         // Saved by the caller's SaveChangesAsync (same unit of work as the capture).
 
-        // Best-effort push; never let a delivery failure break the game flow.
+        // Queue device delivery until the caller commits the capture transaction.
         var deviceToken = await _db.Users
             .Where(u => u.Id == userId)
             .Select(u => u.DeviceToken)
@@ -43,8 +45,16 @@ public class NotificationService : INotificationService
         {
             var data = new Dictionary<string, string> { ["type"] = type };
             if (territoryId is { } tid) data["territoryId"] = tid.ToString();
-            await _push.SendAsync(deviceToken!, title, body, data);
+            _pendingPushes.Add((deviceToken, title, body, data));
         }
+    }
+
+    public async Task SendPendingPushesAsync()
+    {
+        var pending = _pendingPushes.ToArray();
+        _pendingPushes.Clear();
+        foreach (var push in pending)
+            await _push.SendAsync(push.DeviceToken, push.Title, push.Body, push.Data);
     }
 
     public async Task<IReadOnlyList<NotificationDto>> GetMineAsync(Guid userId, bool unreadOnly = false)

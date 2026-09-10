@@ -18,7 +18,7 @@ export function haversine(aLat, aLng, bLat, bLng) {
   const s =
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(aLat)) * Math.cos(toRad(bLat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(s));
+  return 2 * R * Math.asin(Math.sqrt(Math.min(1, Math.max(0, s))));
 }
 
 // Canonical 1-D lat/lng Kalman filter (constant-position model with process
@@ -77,7 +77,14 @@ export function createGpsTracker(opts = {}) {
      * @returns {{accepted:boolean, point?:{lat,lng,accuracy}, reason?:string}}
      */
     push(r, timeMs = Date.now()) {
-      if (r.accuracy && r.accuracy > cfg.maxAccuracy) {
+      if (![r.lat, r.lng, r.accuracy, timeMs].every(Number.isFinite) ||
+          Math.abs(r.lat) > 90 || Math.abs(r.lng) > 180 || r.accuracy <= 0 || timeMs <= 0) {
+        return { accepted: false, reason: 'invalid-reading' };
+      }
+      if (lastRaw && timeMs <= lastRaw.t) {
+        return { accepted: false, reason: 'stale-reading' };
+      }
+      if (r.accuracy > cfg.maxAccuracy) {
         return { accepted: false, reason: 'low-accuracy' };
       }
 

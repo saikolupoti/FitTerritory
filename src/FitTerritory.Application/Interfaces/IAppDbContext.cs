@@ -1,5 +1,6 @@
 using FitTerritory.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace FitTerritory.Application.Interfaces;
 
@@ -12,5 +13,8 @@ public interface IAppDbContext
     DbSet<Capture> Captures { get; }
     DbSet<Notification> Notifications { get; }
 
+    Task<IDbContextTransaction> BeginTransactionAsync();
+    Task LockActivityAsync(Guid activityId);
+    Task LockTerritoryClaimsAsync();
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

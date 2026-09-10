@@ -1,45 +1,97 @@
 // Shared MapLibre configuration + GeoJSON helpers used by the Map and Record screens.
 
-// Free CARTO raster basemaps — no API key. Voyager for light, dark-matter for dark.
-const BASEMAP_TILES = {
-  light: [
-    'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-    'https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-    'https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-    'https://d.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-  ],
-  dark: [
-    'https://a.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png',
-    'https://b.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png',
-    'https://c.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png',
-    'https://d.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png',
-  ],
+// OpenFreeMap serves OpenStreetMap vector data without an API key.
+const BASEMAP_ATTR = '© <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener noreferrer">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>';
+const MAP_COLORS = {
+  light: {
+    background: '#f2f4f6', urban: '#e8ecf0', green: '#d6e7d8', water: '#b8d5eb',
+    building: '#d7dde4', road: '#ffffff', roadEdge: '#c8d0da', path: '#8c9e92',
+    rail: '#a5afbc', boundary: '#bdc6d1', label: '#354a60', halo: '#f8fafc',
+  },
+  dark: {
+    background: '#111923', urban: '#182431', green: '#1b352d', water: '#193b55',
+    building: '#283747', road: '#3d5064', roadEdge: '#182330', path: '#74978a',
+    rail: '#53667a', boundary: '#44586d', label: '#c9d8e8', halo: '#111923',
+  },
 };
-const BASEMAP_ATTR = '© OpenStreetMap contributors © CARTO';
+
+function basemapLayers(theme) {
+  const colors = MAP_COLORS[theme] || MAP_COLORS.light;
+  const layer = (id, sourceLayer, type, paint, options = {}) => ({
+    id: `basemap-${id}`, type, source: 'basemap', 'source-layer': sourceLayer, paint, ...options,
+  });
+  const name = ['coalesce', ['get', 'name:en'], ['get', 'name_en'], ['get', 'name:latin'], ['get', 'name'], ''];
+  const line = ['==', ['geometry-type'], 'LineString'];
+  const polygon = ['==', ['geometry-type'], 'Polygon'];
+  const road = ['all', line, ['!', ['in', ['get', 'class'], ['literal', ['path', 'track', 'rail', 'transit', 'ferry', 'aerialway']]]]];
+  const majorRoad = ['match', ['get', 'class'], ['motorway', 'trunk', 'primary', 'secondary'], 1.6, 1];
+  const roadWidth = ['interpolate', ['exponential', 1.3], ['zoom'], 8, 0.5, 14, ['*', 2, majorRoad], 18, ['*', 12, majorRoad], 22, ['*', 48, majorRoad]];
+  const roadCasing = ['interpolate', ['exponential', 1.3], ['zoom'], 8, 1, 14, ['+', 2, ['*', 2, majorRoad]], 18, ['+', 3, ['*', 12, majorRoad]], 22, ['+', 4, ['*', 48, majorRoad]]];
+  const rounded = { 'line-cap': 'round', 'line-join': 'round' };
+  const labelPaint = { 'text-color': colors.label, 'text-halo-color': colors.halo, 'text-halo-width': 1.5 };
+  const labelLayout = { 'text-field': name, 'text-font': ['Noto Sans Regular'] };
+  return [
+    { id: 'basemap-background', type: 'background', paint: { 'background-color': colors.background } },
+    layer('landcover', 'landcover', 'fill', { 'fill-color': colors.green, 'fill-opacity': 0.55 }, { filter: polygon }),
+    layer('landuse', 'landuse', 'fill', {
+      'fill-color': ['match', ['get', 'class'], ['park', 'recreation_ground', 'cemetery', 'grass', 'wood'], colors.green, colors.urban],
+      'fill-opacity': 0.6,
+    }, { filter: polygon }),
+    layer('park', 'park', 'fill', { 'fill-color': colors.green, 'fill-opacity': 0.7 }, { filter: polygon }),
+    layer('water', 'water', 'fill', { 'fill-color': colors.water }, { filter: polygon }),
+    layer('waterway', 'waterway', 'line', {
+      'line-color': colors.water, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.5, 16, 3],
+    }, { filter: line }),
+    layer('buildings', 'building', 'fill', { 'fill-color': colors.building, 'fill-opacity': 0.85 }, { minzoom: 14, filter: polygon }),
+    layer('road-casing', 'transportation', 'line', { 'line-color': colors.roadEdge, 'line-width': roadCasing }, { filter: road, layout: rounded }),
+    layer('roads', 'transportation', 'line', { 'line-color': colors.road, 'line-width': roadWidth }, { filter: road, layout: rounded }),
+    layer('paths', 'transportation', 'line', {
+      'line-color': colors.path, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.7, 18, 3],
+      'line-dasharray': [2, 2],
+    }, { minzoom: 12, filter: ['all', line, ['in', ['get', 'class'], ['literal', ['path', 'track']]]], layout: rounded }),
+    layer('rail', 'transportation', 'line', { 'line-color': colors.rail, 'line-width': 1, 'line-dasharray': [3, 3] },
+      { minzoom: 10, filter: ['all', line, ['in', ['get', 'class'], ['literal', ['rail', 'transit']]]] }),
+    layer('boundaries', 'boundary', 'line', { 'line-color': colors.boundary, 'line-width': 1, 'line-dasharray': [4, 3] },
+      { filter: ['all', line, ['<=', ['get', 'admin_level'], 6]] }),
+    layer('road-labels', 'transportation_name', 'symbol', { ...labelPaint }, {
+      minzoom: 13, filter: line,
+      layout: { ...labelLayout, 'symbol-placement': 'line', 'symbol-spacing': 300, 'text-size': ['interpolate', ['linear'], ['zoom'], 13, 11, 18, 14] },
+    }),
+    layer('place-labels', 'place', 'symbol', { ...labelPaint }, {
+      filter: ['==', ['geometry-type'], 'Point'],
+      layout: {
+        ...labelLayout, 'text-size': ['interpolate', ['linear'], ['zoom'], 3, 11, 12, 15, 18, 18],
+        'symbol-sort-key': ['coalesce', ['get', 'rank'], 100], 'text-max-width': 8,
+      },
+    }),
+  ];
+}
 
 // Build a full MapLibre style for the given theme ('light' | 'dark').
 export function basemapStyle(theme = 'light') {
-  const tiles = BASEMAP_TILES[theme] || BASEMAP_TILES.light;
   return {
     version: 8,
+    glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
     sources: {
-      basemap: { type: 'raster', tiles, tileSize: 256, attribution: BASEMAP_ATTR },
+      basemap: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: BASEMAP_ATTR },
     },
-    layers: [{ id: 'basemap', type: 'raster', source: 'basemap' }],
+    layers: basemapLayers(theme),
   };
 }
 
-// Swap the basemap tiles live when the theme changes, keeping all other
-// layers (territories, route) intact.
+// Change only basemap paint: replacing the style would discard live GPS overlays.
 export function applyBasemap(map, theme = 'light') {
   if (!map) return;
-  const tiles = BASEMAP_TILES[theme] || BASEMAP_TILES.light;
-  const src = map.getSource('basemap');
-  if (src && typeof src.setTiles === 'function') {
-    src.setTiles(tiles);
+  const layers = basemapLayers(theme);
+  if (!map.getSource('basemap') || layers.some((layer) => !map.getLayer(layer.id))) {
+    console.warn('Unable to update basemap theme: vector layers are not ready. Existing map layers are unchanged.');
     return;
   }
-  console.warn('Unable to update basemap tiles: raster source is not ready. Existing map layers are unchanged.');
+  for (const layer of layers) {
+    for (const [property, value] of Object.entries(layer.paint)) {
+      map.setPaintProperty(layer.id, property, value);
+    }
+  }
 }
 
 // Backwards-compatible default (light) style.

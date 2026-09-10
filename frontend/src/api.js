@@ -14,10 +14,11 @@ export function setToken(t) {
 }
 
 async function request(path, { method = 'GET', body, auth = true } = {}) {
+  const requestToken = auth ? getToken() : null;
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (auth) {
-    const t = getToken();
+    const t = requestToken;
     if (t) headers['Authorization'] = `Bearer ${t}`;
   }
 
@@ -26,6 +27,11 @@ async function request(path, { method = 'GET', body, auth = true } = {}) {
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
+
+  if (res.status === 401 && requestToken && getToken() === requestToken) {
+    setToken(null);
+    window.dispatchEvent(new Event('ft-auth-expired'));
+  }
 
   if (res.status === 204) return null;
 
@@ -54,8 +60,8 @@ export const api = {
   activityRules: () => request('/activities/rules'),
   activitySummary: (from, to) =>
     request(`/activities/summary?${new URLSearchParams({ from, to })}`),
-  startActivity: (activityType) =>
-    request('/activities/start', { method: 'POST', body: { activityType } }),
+  startActivity: (activityType, clientActivityId) =>
+    request('/activities/start', { method: 'POST', body: { activityType, clientActivityId } }),
   uploadPoints: (activityId, points) =>
     request(`/activities/${activityId}/points`, { method: 'POST', body: { points } }),
   replacePoints: (activityId, points) =>

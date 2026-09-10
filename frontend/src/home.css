@@ -136,3 +136,7 @@
 @media (prefers-reduced-motion: reduce) {
   .home-page *, .home-page *::before, .home-page *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+.home-recovery { display: flex; gap: 14px; align-items: flex-start; padding: 20px; }
+.home-recovery > svg { flex: none; color: var(--primary); margin-top: 2px; }
+.home-recovery strong { font-size: 14px; }
+.home-recovery p { color: var(--muted); font-size: 13px; line-height: 1.5; }

@@ -9,6 +9,7 @@ import { formatDuration, formatPace } from '../activityPresentation';
 import Icon from '../components/Icon';
 import Modal from '../components/Modal';
 import ActivityResult from '../components/ActivityResult';
+import { acquireRecordingLock, deleteRecording, readRecording, saveRecording } from '../recordingStorage';
 import {
   basemapStyle, applyBasemap, DEFAULT_CENTER, territoriesToGeoJSON,
   addTerritoryLayers, addRouteLayers, setRouteData, clearRoute, attachTerritoryPopup,
@@ -48,6 +49,12 @@ export default function Record() {
   const [gps, setGps] = useState({ state: 'idle', accuracy: null, lastFix: 0 });
   const [hidden, setHidden] = useState(document.hidden);
   const [discardTarget, setDiscardTarget] = useState(null);
+  const [recovery, setRecovery] = useState(null);
+  const [recoveryReady, setRecoveryReady] = useState(false);
+  const [recoveryVersion, setRecoveryVersion] = useState(0);
+  const [storageError, setStorageError] = useState('');
+  const [storedAt, setStoredAt] = useState(0);
+  const [recovered, setRecovered] = useState(false);
   const mapRef = useRef(null);
   const containerRef = useRef(null);
   const watchRef = useRef(null);
@@ -59,18 +66,22 @@ export default function Record() {
   const savingRef = useRef(false);
   const mountedRef = useRef(true);
   const mapRequestRef = useRef(0);
+  const draftRef = useRef(null);
+  const writeQueueRef = useRef(Promise.resolve());
+  const releaseLockRef = useRef(null);
+  const operationRef = useRef(false);
   modeRef.current = mode;
 
   const liveCoords = useMemo(() => livePoints.map((p) => [p.lng, p.lat]), [livePoints]);
   const liveMeters = useMemo(() => pathMeters(liveCoords), [liveCoords]);
   const drawMeters = useMemo(() => drawPoints.length > 1
     ? pathMeters([...drawPoints, drawPoints[0]]) : 0, [drawPoints]);
-  const drawn = mode === 'draw' || (mode === 'review' && pendingRef.current?.source === 'draw');
+  const drawn = mode === 'draw' || (mode === 'review' && draftRef.current?.source === 'draw');
   const meters = drawn ? drawMeters : liveMeters;
   routeRef.current = acceptedCoords || (drawn ? drawPoints : liveCoords);
   const active = mode === 'live' || mode === 'draw';
   const unsaved = active || mode === 'review';
-  const canFinish = mode === 'review' ||
+  const canFinish = (mode === 'review' && (drawn ? drawPoints.length >= 3 : livePoints.length >= 2)) ||
     (mode === 'live' && livePoints.length >= 2) || (mode === 'draw' && drawPoints.length >= 3);
   const minimum = rules?.minClaimDistanceMeters;
   const progress = minimum > 0 ? Math.min(100, meters / minimum * 100) : 0;
@@ -87,8 +98,28 @@ export default function Record() {
 
   useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; stopWatch(); };
+    return () => {
+      mountedRef.current = false;
+      stopWatch();
+      const release = releaseLockRef.current;
+      releaseLockRef.current = null;
+      if (release) writeQueueRef.current.then(release, release);
+    };
   }, []);
+
+  useEffect(() => {
+    let current = true;
+    setRecoveryReady(false);
+    setStorageError('');
+    readRecording(user.userId).then(draft => {
+      if (!current) return;
+      setRecovery(draft);
+      setRecoveryReady(true);
+    }, error => {
+      if (current) setStorageError(`Recovery unavailable: ${error.message}`);
+    });
+    return () => { current = false; };
+  }, [user.userId, recoveryVersion]);
 
   useEffect(() => {
     let activeRequest = true;
@@ -115,7 +146,10 @@ export default function Record() {
       if (!anchor || event.defaultPrevented || event.button !== 0) return;
       const destination = new URL(anchor.href, window.location.href);
       if (destination.href === window.location.href) return;
-      if (savingRef.current || !window.confirm('Leave this activity? Unsaved recording points will be lost.')) {
+      const message = storageError
+        ? 'Local recovery has failed. Leaving can lose your latest points. Leave anyway?'
+        : 'Leave this activity? GPS will stop. You can recover the recorded portion from Record on this device.';
+      if (savingRef.current || !window.confirm(message)) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -126,7 +160,7 @@ export default function Record() {
       window.removeEventListener('beforeunload', beforeUnload);
       document.removeEventListener('click', confirmNavigation, true);
     };
-  }, [unsaved]);
+  }, [unsaved, storageError]);
 
   useEffect(() => {
     if (mode !== 'live') return;
@@ -138,11 +172,12 @@ export default function Record() {
   }, [mode]);
 
   useEffect(() => {
-    if (step !== 'track') return;
+    if (step !== 'track' || !recoveryReady || recovery) return;
     let removed = false;
     const map = new maplibregl.Map({
       container: containerRef.current, style: basemapStyle(effective),
       center: DEFAULT_CENTER, zoom: 15,
+      attributionControl: { compact: false },
     });
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
@@ -162,6 +197,11 @@ export default function Record() {
       setRouteData(map, routeRef.current, {
         closeLoop: modeRef.current === 'draw', showVertices: modeRef.current === 'draw',
       });
+      if (routeRef.current.length) {
+        const bounds = new maplibregl.LngLatBounds();
+        routeRef.current.forEach(point => bounds.extend(point));
+        map.fitBounds(bounds, { padding: 50, maxZoom: 17, duration: 0 });
+      }
       loadTerritories();
       navigator.geolocation?.getCurrentPosition((pos) => {
         if (removed || modeRef.current !== 'idle') return;
@@ -172,7 +212,9 @@ export default function Record() {
       }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 });
     });
     map.on('click', (event) => {
-      if (modeRef.current === 'draw') setDrawPoints((points) => [...points, [event.lngLat.lng, event.lngLat.lat]]);
+      if (modeRef.current === 'draw' && !operationRef.current && !savingRef.current) {
+        updateDrawPoints([...draftRef.current.drawPoints, [event.lngLat.lng, event.lngLat.lat]]);
+      }
     });
     const observer = new ResizeObserver(() => map.resize());
     observer.observe(containerRef.current);
@@ -184,7 +226,7 @@ export default function Record() {
       map.remove();
       mapRef.current = null;
     };
-  }, [step]);
+  }, [step, recoveryReady, recovery]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -222,6 +264,103 @@ export default function Record() {
     watchRef.current = null;
   }
 
+  function persistDraft(update = {}) {
+    const draft = { ...draftRef.current, ...update, updatedAt: Date.now() };
+    draftRef.current = draft;
+    const write = writeQueueRef.current.then(() => saveRecording(draft), () => saveRecording(draft));
+    writeQueueRef.current = write;
+    write.then(() => {
+      if (mountedRef.current) { setStoredAt(draft.updatedAt); setStorageError(''); }
+    }, error => {
+      if (!mountedRef.current) return;
+      stopWatch();
+      modeRef.current = 'review';
+      setMode('review');
+      setStorageError(`Local recovery failed: ${error.message}. GPS has stopped. Keep this tab open and retry saving.`);
+    });
+    return write;
+  }
+
+  async function lockRecording() {
+    if (releaseLockRef.current) return true;
+    const release = await acquireRecordingLock(user.userId);
+    if (!mountedRef.current) { release(); return false; }
+    releaseLockRef.current = release;
+    return true;
+  }
+
+  function unlockRecording() {
+    releaseLockRef.current?.();
+    releaseLockRef.current = null;
+  }
+
+  async function prepareRecording(source) {
+    if (operationRef.current || savingRef.current) return false;
+    operationRef.current = true;
+    setBusy(true); setErr('');
+    try {
+      if (!await lockRecording()) return false;
+      const existing = await readRecording(user.userId);
+      if (!mountedRef.current) { unlockRecording(); return false; }
+      if (existing) {
+        setRecovery(existing);
+        unlockRecording();
+        return false;
+      }
+      reset();
+      startRef.current = Date.now();
+      draftRef.current = {
+        version: 1, userId: user.userId, clientActivityId: crypto.randomUUID(),
+        activityType, source, startedAt: startRef.current, updatedAt: startRef.current,
+        elapsedSeconds: 0, livePoints: [], drawPoints: [], pending: null,
+      };
+      await persistDraft();
+      return mountedRef.current;
+    } catch (error) {
+      if (mountedRef.current) setErr(`Cannot start recording: ${error.message}`);
+      unlockRecording();
+      return false;
+    } finally {
+      operationRef.current = false;
+      if (mountedRef.current) setBusy(false);
+    }
+  }
+
+  async function recoverRecording() {
+    if (operationRef.current) return;
+    operationRef.current = true;
+    setBusy(true); setErr('');
+    try {
+      if (!await lockRecording()) return;
+      const draft = await readRecording(user.userId);
+      if (!mountedRef.current) { unlockRecording(); return; }
+      if (!draft) {
+        setRecovery(null); unlockRecording();
+        return;
+      }
+      draftRef.current = draft;
+      pendingRef.current = draft.pending;
+      startRef.current = draft.startedAt;
+      setActivityType(draft.activityType);
+      setLivePoints(draft.livePoints); setDrawPoints(draft.drawPoints);
+      setElapsed(draft.elapsedSeconds); setStoredAt(draft.updatedAt);
+      setRecovered(true); setRecovery(null); setStep('track');
+      setMode('review'); modeRef.current = 'review';
+    } catch (error) {
+      if (mountedRef.current) setErr(`Cannot recover recording: ${error.message}`);
+      unlockRecording();
+    } finally {
+      operationRef.current = false;
+      if (mountedRef.current) setBusy(false);
+    }
+  }
+
+  function updateDrawPoints(points) {
+    setDrawPoints(points);
+    // persistDraft handles failures visibly and keeps the latest points in memory.
+    persistDraft({ drawPoints: points });
+  }
+
   function reset() {
     stopWatch();
     pendingRef.current = null;
@@ -229,6 +368,8 @@ export default function Record() {
     setAcceptedCoords(null);
     setDrawPoints([]); setLivePoints([]); setElapsed(0);
     setGps({ state: 'idle', accuracy: null, lastFix: 0 });
+    setRecovered(false); setStoredAt(0);
+    modeRef.current = 'idle';
     clearRoute(mapRef.current);
   }
 
@@ -238,17 +379,16 @@ export default function Record() {
     setStep('track');
   }
 
-  function startLive() {
+  async function startLive() {
     if (!navigator.geolocation) { setErr('This browser does not support GPS recording.'); return; }
-    reset();
+    if (!await prepareRecording('live')) return;
     setMode('live');
     modeRef.current = 'live';
-    startRef.current = Date.now();
     setClock(Date.now());
     setGps({ state: 'acquiring', accuracy: null, lastFix: 0 });
     trackerRef.current = createGpsTracker(rules ? { maxAccuracy: rules.maxAccuracyMeters } : {});
     watchRef.current = navigator.geolocation.watchPosition((pos) => {
-      if (!mountedRef.current || modeRef.current !== 'live' || savingRef.current) return;
+      if (!mountedRef.current || modeRef.current !== 'live' || savingRef.current || operationRef.current) return;
       const { latitude: lat, longitude: lng, accuracy, speed } = pos.coords;
       if (![lat, lng, accuracy].every(Number.isFinite)) {
         setGps({ state: 'weak', accuracy: null, lastFix: Date.now() });
@@ -256,12 +396,15 @@ export default function Record() {
       }
       const timestamp = pos.timestamp || Date.now();
       const out = trackerRef.current.push({ lat, lng, accuracy, speed: speed ?? 0 }, timestamp);
-      setGps({ state: out.reason === 'low-accuracy' || out.reason === 'jump' ? 'weak' : 'ready',
+      setGps({ state: !out.accepted && out.reason !== 'jitter' ? 'weak' : 'ready',
         accuracy, lastFix: Date.now() });
       if (out.accepted) {
-        setLivePoints((points) => [...points, {
-          ...out.point, speed: speed ?? 0, ts: new Date(timestamp).toISOString(),
-        }]);
+        const points = [...draftRef.current.livePoints, {
+          ...out.point, speed: Number.isFinite(speed) && speed >= 0 ? speed : 0,
+          ts: new Date(timestamp).toISOString(),
+        }];
+        setLivePoints(points);
+        persistDraft({ livePoints: points, elapsedSeconds: (Date.now() - startRef.current) / 1000 });
         setErr('');
       } else if (out.reason !== 'jitter') setSkipped((count) => count + 1);
       mapRef.current?.easeTo({ center: [lng, lat], duration: 300 });
@@ -273,9 +416,9 @@ export default function Record() {
   }
 
   function payload() {
-    if (mode === 'draw') {
+    if (drawn) {
       const ring = [...drawPoints, drawPoints[0]];
-      const start = Date.now() - (ring.length - 1) * 30000;
+      const start = draftRef.current.updatedAt - (ring.length - 1) * 30000;
       return ring.map((point, index) => ({
         lat: point[1], lng: point[0], accuracy: 5, speed: 1.3,
         recordedAt: new Date(start + index * 30000).toISOString(), isMock: true,
@@ -293,21 +436,32 @@ export default function Record() {
     stopWatch();
     setErr(''); setBusy(true);
     if (!pendingRef.current) {
-      pendingRef.current = { points: payload(), activityType, source: mode, id: null, uploaded: false };
+      pendingRef.current = { points: payload(), activityType, source: draftRef.current.source, id: null, uploaded: false };
     }
     setMode('review');
     modeRef.current = 'review';
     const pending = pendingRef.current;
     try {
+      await persistDraft({ pending: { ...pending }, elapsedSeconds: elapsed });
+      if (!mountedRef.current) return;
       if (!pending.id) {
-        const started = await api.startActivity(pending.activityType);
+        const started = await api.startActivity(pending.activityType, draftRef.current.clientActivityId);
+        if (!mountedRef.current) return;
         pending.id = started.activityId;
+        await persistDraft({ pending: { ...pending } });
       }
+      if (!mountedRef.current) return;
       if (!pending.uploaded) {
         await api.replacePoints(pending.id, pending.points);
+        if (!mountedRef.current) return;
         pending.uploaded = true;
+        await persistDraft({ pending: { ...pending } });
       }
+      if (!mountedRef.current) return;
       const saved = await api.completeActivity(pending.id);
+      await deleteRecording(user.userId, draftRef.current.clientActivityId);
+      draftRef.current = null;
+      unlockRecording();
       if (!mountedRef.current) return;
       pendingRef.current = null;
       setResult(saved); setMode('idle'); modeRef.current = 'idle';
@@ -321,7 +475,7 @@ export default function Record() {
       }
       loadTerritories();
     } catch (error) {
-      if (mountedRef.current) setErr(`Save not confirmed: ${error.message}. Your route is still here. Retry without leaving this screen.`);
+      if (mountedRef.current) setErr(`Save not confirmed: ${error.message}. Retry saving this same activity. ${storageError ? 'Keep this tab open until local recovery works again.' : 'Your recorded route is backed up on this device.'}`);
     } finally {
       savingRef.current = false;
       if (mountedRef.current) setBusy(false);
@@ -334,10 +488,65 @@ export default function Record() {
     else { reset(); if (target === 'choose') setStep('choose'); }
   }
 
+  async function discardRecording() {
+    if (operationRef.current || savingRef.current) return;
+    operationRef.current = true;
+    setBusy(true); setErr('');
+    try {
+      if (!await lockRecording()) return;
+      stopWatch();
+      if (unsaved) { modeRef.current = 'review'; setMode('review'); }
+      // Pending writes must settle before deletion, otherwise they can recreate the draft.
+      await Promise.allSettled([writeQueueRef.current]);
+      await deleteRecording(user.userId, draftRef.current?.clientActivityId || recovery?.clientActivityId);
+      unlockRecording();
+      if (!mountedRef.current) return;
+      const target = discardTarget;
+      draftRef.current = null;
+      setDiscardTarget(null); setRecovery(null); setRecoveryReady(true); setStorageError('');
+      reset();
+      if (target === 'choose') setStep('choose');
+    } catch (error) {
+      if (mountedRef.current) setErr(`Cannot discard local recording: ${error.message}`);
+    } finally {
+      operationRef.current = false;
+      if (mountedRef.current) setBusy(false);
+    }
+  }
+
   const gpsLabel = mode === 'review' ? 'Recording stopped' : hidden ? 'Browser in background'
     : gps.state === 'error' ? 'GPS unavailable'
     : staleGps ? (gps.lastFix ? 'Waiting for GPS updates' : 'Finding your location')
     : gps.state === 'weak' ? 'Weak GPS signal' : 'GPS connected';
+
+  const discardDialog = discardTarget && <Modal title="Discard this activity?" onClose={() => { if (!busy) setDiscardTarget(null); }}>
+    <p className="muted">This removes the local backup for this account. If a save was attempted, the server may already
+      have completed it; discarding does not undo rewards. Check your activity history before recording the route again.</p>
+    <div className="dialog-actions"><button className="secondary" disabled={busy} onClick={() => setDiscardTarget(null)}>Keep activity</button>
+      <button className="danger" disabled={busy} onClick={discardRecording}>{busy ? 'Discarding...' : 'Discard'}</button></div>
+  </Modal>;
+
+  if (!recoveryReady || recovery) return (
+    <div className="wrap recording-page stack">
+      <header className="page-intro"><span className="eyebrow">On this device</span>
+        <h1>{recovery ? 'An unfinished activity is here.' : 'Checking recording recovery'}</h1>
+        <p>Your saved route belongs to this account. GPS does not continue when this page is closed.</p>
+      </header>
+      {recovery && <section className="claim-progress">
+        <strong>{recovery.activityType === 1 ? 'Run' : 'Walk'} saved locally</strong>
+        <p>Last backup: {new Date(recovery.updatedAt).toLocaleString()}.
+          {' '}{recovery.source === 'draw' ? recovery.drawPoints.length : recovery.livePoints.length} recorded points.</p>
+        <p>Review and save the recorded portion, then start a new activity. We will not connect untracked gaps or award distance for them.</p>
+        <button onClick={recoverRecording} disabled={busy}>Review recovered route</button>
+      </section>}
+      {storageError && <div className="notice error" role="alert">{storageError}</div>}
+      {err && <div className="notice error" role="alert">{err}</div>}
+      {!recoveryReady && !storageError && <p role="status">Loading local recording...</p>}
+      {storageError && <button className="secondary" onClick={() => setRecoveryVersion(value => value + 1)}>Retry recovery</button>}
+      {(recovery || storageError) && <button className="ghost" disabled={busy} onClick={() => setDiscardTarget('choose')}>Discard local recording</button>}
+      {discardDialog}
+    </div>
+  );
 
   if (step === 'choose') return (
     <div className="wrap recording-page stack">
@@ -384,6 +593,15 @@ export default function Record() {
             : gps.accuracy != null ? `Reported accuracy: about ${Math.ceil(gps.accuracy)} m` : 'Waiting for a reliable location fix.'}
             {skipped > 0 && ` ${skipped} unreliable readings filtered.`}</span></div>
       </div>}
+      {recovered && <div className="notice" role="status">
+        Recovered recording. GPS is stopped; only the portion recorded before interruption will be submitted.
+        Save it before starting a new activity.
+      </div>}
+      {unsaved && <p className="recording-footnote" role="status">
+        {storedAt ? `Backed up on this device at ${new Date(storedAt).toLocaleTimeString()}.` : 'Saving local backup...'}
+        {' '}Clearing browser data removes the backup.
+      </p>}
+      {storageError && <div className="notice error" role="alert">{storageError}</div>}
 
       <div className="map-panel record-map-panel">
         <div className="map-toolbar">
@@ -408,34 +626,30 @@ export default function Record() {
       {err && <div className="notice error" role="alert">{err}</div>}
 
       {!unsaved && !result && <>
-        <button className="start-recording" onClick={startLive}><Icon name="record" />Start {activityType === 1 ? 'run' : 'walk'}</button>
-        <p className="recording-footnote">Keep this screen open. Unsaved routes are not recoverable after leaving or refreshing.</p>
-        <details className="developer-tools">
+        <button className="start-recording" disabled={busy} onClick={startLive}><Icon name="record" />Start {activityType === 1 ? 'run' : 'walk'}</button>
+        <p className="recording-footnote">Keep this screen open for GPS. Unfinished routes stay on this device for this account until saved or discarded.</p>
+        {rules?.allowMockActivities === true && <details className="developer-tools">
           <summary>Developer tools</summary>
           <p>Draw a test route instead of recording GPS. Drawn activities are simulated.</p>
-          <button className="secondary" onClick={() => { reset(); setMode('draw'); }}>Draw test route</button>
-        </details>
+          <button className="secondary" disabled={busy} onClick={async () => {
+            if (await prepareRecording('draw')) { setMode('draw'); modeRef.current = 'draw'; }
+          }}>Draw test route</button>
+        </details>}
       </>}
       {unsaved && <div className="record-actions">
-        {mode === 'draw' && <button className="secondary" onClick={() => setDrawPoints((points) => points.slice(0, -1))} disabled={busy || !drawPoints.length}>Undo point</button>}
+        {mode === 'draw' && <button className="secondary" onClick={() => updateDrawPoints(drawPoints.slice(0, -1))} disabled={busy || !drawPoints.length}>Undo point</button>}
         <button className="finish-recording" onClick={finish} disabled={!canFinish || busy}>
           <Icon name={mode === 'review' ? 'refresh' : 'stop'} />
-          {busy ? 'Saving activity...' : mode === 'review' ? 'Retry save' : 'Stop & save'}
+          {busy ? 'Saving activity...' : mode === 'review' ? recovered && !pendingRef.current ? 'Save recovered activity' : 'Retry save' : 'Stop & save'}
         </button>
         <button className="ghost discard-button" onClick={() => requestExit('idle')} disabled={busy}>Discard activity</button>
-        {!canFinish && <p className="recording-footnote">{mode === 'draw' ? 'Add at least three points to draw a route.' : 'Move a little to record at least two GPS points.'}</p>}
+        {!canFinish && <p className="recording-footnote">{mode === 'review'
+          ? 'Not enough points were recorded to save a route. Discard this draft to start again.'
+          : mode === 'draw' ? 'Add at least three points to draw a route.' : 'Move a little to record at least two GPS points.'}</p>}
       </div>}
       {result && <ActivityResult result={result} coords={result.route || []} activityType={activityType}
         onClose={() => setResult(null)} onAnother={() => { reset(); setStep('choose'); }} />}
-      {discardTarget && <Modal title="Discard this activity?" onClose={() => setDiscardTarget(null)}>
-        <p className="muted">Unsaved points will be lost. If a save was attempted, check your activity history before recording it again.</p>
-        <div className="dialog-actions"><button className="secondary" onClick={() => setDiscardTarget(null)}>Keep activity</button>
-          <button className="danger" onClick={() => {
-            const target = discardTarget;
-            setDiscardTarget(null); reset();
-            if (target === 'choose') setStep('choose');
-          }}>Discard</button></div>
-      </Modal>}
+      {discardDialog}
     </div>
   );
 }

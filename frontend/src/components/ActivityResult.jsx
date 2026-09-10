@@ -27,13 +27,16 @@ export default function ActivityResult({ result, coords, activityType, onClose, 
         <div><dt>Accepted distance</dt><dd>{(result.distanceMeters / 1000).toFixed(2)} <small>km</small></dd>
           <span className="metric-detail">{Math.floor(result.distanceMeters * 10) / 10} m accepted</span></div>
         <div><dt>Activity time</dt><dd>{formatDuration(result.durationSeconds)}</dd></div>
-        {!result.isReplay && <div><dt>Points earned</dt><dd>{result.pointsEarned}</dd></div>}
+        {(!result.isReplay || result.hasOriginalReceipt === true) && <div>
+          <dt>{result.isReplay ? 'Points from original save' : 'Points earned'}</dt><dd>{result.pointsEarned}</dd>
+        </div>}
         <div><dt>Average pace</dt><dd>{formatPace(result.durationSeconds, result.distanceMeters)} <small>/km</small></dd></div>
       </dl>
       {result.territory && <div className="claim-receipt">
         <Icon name="map" />
         <div><strong>{result.territory.territoryName}</strong>
-          <span>{Math.round(result.territory.areaSqM).toLocaleString()} m² in this base after the update</span>
+          <span>{Math.round(result.territory.areaSqM).toLocaleString()} m² in this base after the original update</span>
+          {result.isReplay && <span>This is the saved receipt. Current ownership may have changed.</span>}
         </div>
       </div>}
       {result.note && result.note !== outcome.description && <p className="notice">{result.note}</p>}

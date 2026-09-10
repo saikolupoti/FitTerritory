@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { basemapStyle, applyBasemap, OSM_STYLE } from './mapConfig.js';
+
+// Validate against the style specification already installed with MapLibre.
+const require = createRequire(import.meta.url);
+const { validateStyleMin } = require('@maplibre/maplibre-gl-style-spec');
+
+test('both keyless vector themes satisfy the installed MapLibre style specification', () => {
+  for (const theme of ['light', 'dark']) {
+    const style = basemapStyle(theme);
+    assert.deepEqual(validateStyleMin(style).map(error => error.message), []);
+    assert.equal(style.sources.basemap.type, 'vector');
+    assert.equal(style.sources.basemap.url, 'https://tiles.openfreemap.org/planet');
+    assert.equal(style.glyphs, 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf');
+    assert.match(style.sources.basemap.attribution, /OpenMapTiles/);
+    assert.match(style.sources.basemap.attribution, /https:\/\/www\.openstreetmap\.org\/copyright/);
+    assert.doesNotMatch(JSON.stringify(style), /cartocdn|[?&]key=/i);
+    assert.equal(new Set(style.layers.map(layer => layer.id)).size, style.layers.length);
+    assert(style.layers.every(layer => layer.type === 'background' || layer.source === 'basemap'));
+  }
+  assert.deepEqual(OSM_STYLE, basemapStyle('light'));
+  assert.deepEqual(basemapStyle('unknown'), basemapStyle('light'));
+});
+
+test('dark mode changes map and label colors without changing data or layout', () => {
+  const light = basemapStyle('light');
+  const dark = basemapStyle('dark');
+  assert.deepEqual(light.sources, dark.sources);
+  assert.deepEqual(light.layers.map(({ paint, ...layer }) => layer), dark.layers.map(({ paint, ...layer }) => layer));
+  for (const id of ['basemap-background', 'basemap-water', 'basemap-roads', 'basemap-place-labels']) {
+    assert.notDeepEqual(light.layers.find(layer => layer.id === id).paint, dark.layers.find(layer => layer.id === id).paint);
+  }
+});
+
+test('live theme switches update only basemap paint and preserve gameplay overlays', () => {
+  const style = basemapStyle('light');
+  const layers = new Map(style.layers.map(layer => [layer.id, structuredClone(layer)]));
+  const source = { type: 'vector' };
+  const updates = [];
+  const map = {
+    getSource(id) { assert.equal(id, 'basemap'); return source; },
+    getLayer(id) { return layers.get(id); },
+    setPaintProperty(id, property, value) {
+      assert(id.startsWith('basemap-'));
+      layers.get(id).paint[property] = value;
+      updates.push(id);
+    },
+    setStyle() { assert.fail('Do not replace a map style during GPS recording'); },
+    removeSource() { assert.fail('Do not remove route or territory data'); },
+    removeLayer() { assert.fail('Do not remove gameplay overlays'); },
+  };
+  for (const theme of ['dark', 'light', 'dark']) {
+    applyBasemap(map, theme);
+    for (const layer of basemapStyle(theme).layers) assert.deepEqual(layers.get(layer.id).paint, layer.paint);
+  }
+  assert(updates.length > 0);
+  assert.equal(map.getSource('basemap'), source);
+});
+
+test('incomplete map loading cannot leave a partially updated theme', (t) => {
+  const warning = t.mock.method(console, 'warn', () => {});
+  const map = {
+    getSource() { return {}; },
+    getLayer() { return undefined; },
+    setPaintProperty() { assert.fail('Wait until all basemap layers are ready'); },
+  };
+  applyBasemap(map, 'dark');
+  assert.equal(warning.mock.calls.length, 1);
+  assert.match(warning.mock.calls[0].arguments[0], /not ready/);
+  applyBasemap(null);
+  assert.equal(warning.mock.calls.length, 1);
+});

@@ -6,6 +6,7 @@ import { formatDuration } from '../activityPresentation';
 import Icon from '../components/Icon.jsx';
 import RouteThumb from '../components/RouteThumb.jsx';
 import TerritoryPreview from '../components/TerritoryPreview.jsx';
+import RecordingRecoveryNotice from '../components/RecordingRecoveryNotice.jsx';
 import Leaderboard from './Leaderboard.jsx';
 import '../home.css';
 
@@ -136,6 +137,8 @@ export default function Home() {
           </Link>
         </div>
       </header>
+
+      <RecordingRecoveryNotice key={user.userId} userId={user.userId} />
 
       <section className="home-today home-card" aria-labelledby="home-today-title">
         <div className="home-section-heading">

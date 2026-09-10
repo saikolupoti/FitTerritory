@@ -4,13 +4,16 @@ namespace FitTerritory.Application.Interfaces;
 
 public interface INotificationService
 {
-    // Persist a notification for a user and best-effort push it to their device.
+    // Stage a notification in the caller's unit of work.
     Task NotifyAsync(
         Guid userId,
         string type,
         string title,
         string body,
         Guid? territoryId = null);
+
+    // Call only after committing the unit of work; push must not announce rolled-back captures.
+    Task SendPendingPushesAsync();
 
     Task<IReadOnlyList<NotificationDto>> GetMineAsync(Guid userId, bool unreadOnly = false);
 

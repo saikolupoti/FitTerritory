@@ -31,6 +31,7 @@ export default function MapView() {
       style: basemapStyle(initialTheme.current),
       center: DEFAULT_CENTER,
       zoom: 14,
+      attributionControl: { compact: false },
     });
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
@@ -68,7 +69,7 @@ export default function MapView() {
     };
   }, []);
 
-  // React to theme changes by swapping the basemap tiles (light <-> dark).
+  // Restyle the basemap without replacing the territory or GPS layers.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;

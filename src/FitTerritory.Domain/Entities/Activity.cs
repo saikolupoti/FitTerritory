@@ -22,6 +22,7 @@ public class Activity
 
     public bool IsClosedRoute { get; set; }
     public string? RejectReason { get; set; }
+    public string? CompletionReceiptJson { get; set; }
 
     public User? User { get; set; }
     public ICollection<ActivityPoint> Points { get; set; } = new List<ActivityPoint>();

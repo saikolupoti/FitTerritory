@@ -36,6 +36,10 @@ public class TerritoryService : ITerritoryService
     public async Task<TerritoryResult?> ProcessLoopAsync(
         Activity activity, IReadOnlyList<ActivityPoint> points)
     {
+        // Join the completion transaction, including any nested SaveChanges.
+        // The shared lock also covers claims with no pre-existing overlapping row.
+        await _db.LockTerritoryClaimsAsync();
+
         // The exact walked-track shape (corridor ribbon + interior fill for loops).
         var claimPoly = _geo.BuildTrackTerritory(points, _cfg.CorridorRadiusMeters);
         if (claimPoly == null) return null;

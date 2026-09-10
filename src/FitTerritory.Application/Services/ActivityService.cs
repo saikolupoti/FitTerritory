@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FitTerritory.Application.Common;
 using FitTerritory.Application.Dtos.Activities;
 using FitTerritory.Application.Dtos.Territories;
@@ -14,25 +15,43 @@ public class ActivityService : IActivityService
     private readonly IAppDbContext _db;
     private readonly IGeoService _geo;
     private readonly ITerritoryService _territories;
+    private readonly INotificationService _notifications;
     private readonly ActivitySettings _cfg;
 
     public ActivityService(
         IAppDbContext db,
         IGeoService geo,
         ITerritoryService territories,
+        INotificationService notifications,
         IOptions<ActivitySettings> cfg)
     {
         _db = db;
         _geo = geo;
         _territories = territories;
+        _notifications = notifications;
         _cfg = cfg.Value;
     }
 
     public async Task<Guid> StartAsync(Guid userId, StartActivityRequest request)
     {
+        if (request.ClientActivityId == Guid.Empty || !Enum.IsDefined(request.ActivityType))
+            throw new InvalidOperationException("A valid activity type and non-empty client activity ID are required.");
+
+        var activityId = request.ClientActivityId ?? Guid.NewGuid();
+        await using var transaction = await _db.BeginTransactionAsync();
+        await _db.LockActivityAsync(activityId);
+        var existing = await _db.Activities.FirstOrDefaultAsync(a => a.Id == activityId);
+        if (existing != null)
+        {
+            if (existing.UserId != userId)
+                throw new InvalidOperationException("Client activity ID is unavailable.");
+            await transaction.CommitAsync();
+            return existing.Id;
+        }
+
         var activity = new Activity
         {
-            Id = Guid.NewGuid(),
+            Id = activityId,
             UserId = userId,
             ActivityType = request.ActivityType,
             StartTime = DateTime.UtcNow,
@@ -41,11 +60,14 @@ public class ActivityService : IActivityService
 
         _db.Activities.Add(activity);
         await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
         return activity.Id;
     }
 
     public async Task AddPointsAsync(Guid userId, Guid activityId, UploadPointsRequest request, bool replace = false)
     {
+        await using var transaction = await _db.BeginTransactionAsync();
+        await _db.LockActivityAsync(activityId);
         var activity = await _db.Activities
             .FirstOrDefaultAsync(a => a.Id == activityId && a.UserId == userId)
             ?? throw new InvalidOperationException("Activity not found.");
@@ -58,8 +80,12 @@ public class ActivityService : IActivityService
 
         if (request.Points.Any(p =>
             !double.IsFinite(p.Lat) || !double.IsFinite(p.Lng) ||
-            p.Lat < -90 || p.Lat > 90 || p.Lng < -180 || p.Lng > 180))
+            p.Lat < -90 || p.Lat > 90 || p.Lng < -180 || p.Lng > 180 ||
+            !double.IsFinite(p.Accuracy) || !double.IsFinite(p.Speed)))
             throw new InvalidOperationException("GPS coordinates are invalid.");
+
+        if (!_cfg.AllowMockActivities && request.Points.Any(p => p.IsMock))
+            throw new InvalidOperationException("Mock activities are disabled on this server.");
 
         // PUT replaces the final batch so retrying a lost upload response cannot append it twice.
         if (replace)
@@ -83,22 +109,35 @@ public class ActivityService : IActivityService
         }
 
         await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
     }
 
     public async Task<CompleteActivityResponse> CompleteAsync(Guid userId, Guid activityId)
     {
+        await using var transaction = await _db.BeginTransactionAsync();
+        await _db.LockActivityAsync(activityId);
         var activity = await _db.Activities
             .FirstOrDefaultAsync(a => a.Id == activityId && a.UserId == userId)
             ?? throw new InvalidOperationException("Activity not found.");
 
-        // Older activities do not store the original reward receipt. Mark replays explicitly
-        // rather than presenting zero points and no territory as the original result.
         if (activity.Status is ActivityStatus.Completed or ActivityStatus.Rejected)
-            return Build(activity, 0, isReplay: true);
+        {
+            var replay = activity.CompletionReceiptJson is { } json
+                ? (JsonSerializer.Deserialize<CompleteActivityResponse>(json)
+                    ?? throw new JsonException("The stored completion receipt is invalid.")) with { IsReplay = true }
+                : Build(activity, 0,
+                    note: "The original reward receipt is unavailable for this older activity. Points, territory and streak shown here are not the original reward.",
+                    isReplay: true) with { HasOriginalReceipt = false };
+            await transaction.CommitAsync();
+            return replay;
+        }
+
+        await _db.LockTerritoryClaimsAsync();
 
         var rawPoints = await _db.ActivityPoints
             .Where(p => p.ActivityId == activity.Id)
             .OrderBy(p => p.RecordedAt)
+            .ThenBy(p => p.Id)
             .ToListAsync();
 
         // Backstop GPS cleaning (client already smooths, this catches the rest).
@@ -121,18 +160,22 @@ public class ActivityService : IActivityService
             ? $"About {trimmedMeters / 1000.0:F2} km looked like vehicle travel and wasn't counted — only your walk/run earns a base."
             : null;
 
-        // Anti-cheat: only human walking/running pace is allowed. Mock points (Draw
-        // testing on a laptop) are exempt so the developer can still try the game.
+        // Mock points are exempt only on an explicitly opted-in development server.
         var user = await _db.Users.FindAsync(userId);
-        var reject = points.Count < 2 || activity.DistanceMeters <= 0
+        var reject = !_cfg.AllowMockActivities && rawPoints.Any(p => p.IsMock)
+            ? "Mock activities are disabled on this server."
+            : points.Count < 2 || activity.DistanceMeters <= 0
             ? "No usable walking route was recorded. This activity earned no points or territory."
             : CheckSpeed(points, activity.DistanceMeters, activity.DurationSeconds);
         if (reject != null)
         {
             activity.Status = ActivityStatus.Rejected;
             activity.RejectReason = reject;
+            var rejectedReceipt = Build(activity, 0, null, user?.StreakCount ?? 0, note);
+            activity.CompletionReceiptJson = JsonSerializer.Serialize(rejectedReceipt);
             await _db.SaveChangesAsync();
-            return Build(activity, 0, null, user?.StreakCount ?? 0, note);
+            await transaction.CommitAsync();
+            return rejectedReceipt;
         }
 
         int earned = (int)(activity.DistanceMeters / 1000.0 * 100);
@@ -163,9 +206,12 @@ public class ActivityService : IActivityService
         }
 
         activity.Status = ActivityStatus.Completed;
+        var receipt = Build(activity, earned, territory, user?.StreakCount ?? 0, note);
+        activity.CompletionReceiptJson = JsonSerializer.Serialize(receipt);
         await _db.SaveChangesAsync();
-
-        return Build(activity, earned, territory, user?.StreakCount ?? 0, note);
+        await transaction.CommitAsync();
+        await _notifications.SendPendingPushesAsync();
+        return receipt;
     }
 
     public async Task<ActivitySummaryResponse> GetSummaryAsync(Guid userId, DateTimeOffset from, DateTimeOffset to)
@@ -226,23 +272,25 @@ public class ActivityService : IActivityService
 
     // Drop unreliable GPS readings before building geometry/distance: readings
     // with poor accuracy, and teleport outliers (implausible jump speed from the
-    // last kept point). Mock (Draw) walks are returned untouched. Falls back to
-    // the raw list if cleaning would leave too few points to form a route.
+    // last kept point). Only explicitly permitted developer walks bypass cleaning.
     private List<ActivityPoint> CleanPoints(List<ActivityPoint> points)
     {
-        if (points.Count < 2 || points.All(p => p.IsMock)) return points;
+        if (_cfg.AllowMockActivities && points.All(p => p.IsMock)) return points;
 
         var kept = new List<ActivityPoint>();
         ActivityPoint? last = null;
         foreach (var p in points)
         {
-            if (!p.IsMock && p.Accuracy > 0 && p.Accuracy > _cfg.MaxAccuracyMeters)
+            if (!double.IsFinite(p.Latitude) || !double.IsFinite(p.Longitude) ||
+                p.Latitude < -90 || p.Latitude > 90 || p.Longitude < -180 || p.Longitude > 180 ||
+                !double.IsFinite(p.Accuracy) || p.Accuracy > _cfg.MaxAccuracyMeters)
                 continue;
 
             if (last != null)
             {
                 double d = _geo.Haversine(last.Latitude, last.Longitude, p.Latitude, p.Longitude);
-                double dt = Math.Max(1.0, (p.RecordedAt - last.RecordedAt).TotalSeconds);
+                double dt = (p.RecordedAt - last.RecordedAt).TotalSeconds;
+                if (dt <= 0) continue;
                 if (d / dt > _cfg.MaxJumpSpeedMps) continue; // teleport spike
             }
 
@@ -250,7 +298,7 @@ public class ActivityService : IActivityService
             last = p;
         }
 
-        return kept.Count >= 2 ? kept : points;
+        return kept;
     }
 
     // Anti-cheat trim: separate the human (walk/run) portion of a route from a
@@ -264,7 +312,7 @@ public class ActivityService : IActivityService
     {
         trimmedMeters = 0;
         trimmed = false;
-        if (pts.Count < 4 || pts.All(p => p.IsMock)) return pts;
+        if (pts.Count < 4 || (_cfg.AllowMockActivities && pts.All(p => p.IsMock))) return pts;
 
         double ceiling = _cfg.VehicleSpeedMps;
         double window = _cfg.SpeedWindowSeconds;
@@ -295,14 +343,10 @@ public class ActivityService : IActivityService
             break;
         }
 
-        // onset <= 0 means either no vehicle stretch, or the whole activity was a
-        // ride from the start — the latter is caught by the average-speed check.
-        if (onset <= 0) return pts;
+        if (onset < 0) return pts;
 
         trimmedMeters = PathDistance(pts, onset, n - 1);
         var kept = pts.Take(onset + 1).ToList();
-        if (kept.Count < 2) return pts; // nothing meaningful left; let speed check decide
-
         trimmed = true;
         return kept;
     }
@@ -322,7 +366,7 @@ public class ActivityService : IActivityService
     {
         if (points.Count == 0) return null;
         // Exempt developer test walks drawn on the map (all points flagged mock).
-        if (points.All(p => p.IsMock)) return null;
+        if (_cfg.AllowMockActivities && points.All(p => p.IsMock)) return null;
         if (duration <= 0 || distance <= 0) return null;
 
         double avgSpeed = distance / duration; // m/s

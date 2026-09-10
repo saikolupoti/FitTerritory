@@ -219,12 +219,6 @@ export default function Profile() {
           : `${mode === 'light' ? 'Light' : 'Dark'} appearance is selected.`}</p>
       </section>
 
-      <section className="panel stack" aria-labelledby="privacy-heading">
-        <h2 id="privacy-heading" className="section-heading"><Icon name="shield" /> Location &amp; privacy</h2>
-        <p className="profile-note">Claimed territories and their owner names are visible to other players on the map.</p>
-        <p className="profile-note">Private territories, hidden start and end points, and home-location protections are not implemented yet. Avoid claiming places you want to keep private.</p>
-      </section>
-
       <button className="secondary profile-logout" onClick={logout}><Icon name="logout" /> Log out</button>
 
       {editing && (

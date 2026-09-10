@@ -3,6 +3,9 @@ namespace FitTerritory.Application.Common;
 // Tunable game/activity thresholds (bound from configuration).
 public class ActivitySettings
 {
+    // Honored only when explicitly enabled on a Development server.
+    public bool AllowMockActivities { get; set; } = false;
+
     public double MinLoopDistanceMeters { get; set; } = 500;
     public int MinLoopDurationSeconds { get; set; } = 300;
     public double ClosureThresholdMeters { get; set; } = 80;

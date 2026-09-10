@@ -1,6 +1,7 @@
 using FitTerritory.Application.Interfaces;
 using FitTerritory.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace FitTerritory.Infrastructure.Data;
 
@@ -14,6 +15,33 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<Territory> Territories => Set<Territory>();
     public DbSet<Capture> Captures => Set<Capture>();
     public DbSet<Notification> Notifications => Set<Notification>();
+
+    public Task<IDbContextTransaction> BeginTransactionAsync() =>
+        Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
+
+    public Task LockActivityAsync(Guid activityId)
+    {
+        RequireTransaction();
+        // Stable PostgreSQL key, including activities not yet inserted. Hash collisions
+        // only serialize unrelated requests; the primary key still defines identity.
+        return Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({activityId.ToString("D")}, 0))");
+    }
+
+    public Task LockTerritoryClaimsAsync()
+    {
+        RequireTransaction();
+        // The two-int key space is separate from activity keys. Serialize completions
+        // globally: locking existing rows alone misses overlapping newly-created claims.
+        // Also protects reward/streak updates across different activities for one user.
+        return Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(1179931218, 1)");
+    }
+
+    private void RequireTransaction()
+    {
+        if (Database.CurrentTransaction == null)
+            throw new InvalidOperationException("Activity mutations require a database transaction.");
+    }
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -31,6 +59,7 @@ public class AppDbContext : DbContext, IAppDbContext
         {
             e.HasKey(a => a.Id);
             e.HasIndex(a => a.UserId);
+            e.Property(a => a.CompletionReceiptJson).HasColumnType("jsonb");
             // Store the route as a PostGIS geometry with a GiST spatial index.
             e.Property(a => a.RouteLine).HasColumnType("geometry(LineString,4326)");
             e.HasIndex(a => a.RouteLine).HasMethod("gist");

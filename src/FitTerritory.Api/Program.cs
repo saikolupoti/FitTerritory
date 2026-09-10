@@ -20,6 +20,11 @@ if (!string.IsNullOrWhiteSpace(port))
 // Bind settings
 builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection("Jwt"));
 builder.Services.Configure<ActivitySettings>(builder.Configuration.GetSection("Activity"));
+builder.Services.PostConfigure<ActivitySettings>(settings =>
+{
+    if (!builder.Environment.IsDevelopment())
+        settings.AllowMockActivities = false;
+});
 builder.Services.Configure<TerritorySettings>(builder.Configuration.GetSection("Territory"));
 
 // Application + Infrastructure services

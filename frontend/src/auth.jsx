@@ -5,16 +5,43 @@ const AuthContext = createContext(null);
 
 const USER_KEY = 'ft_user';
 
-export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
+function readCachedUser() {
+  try {
     const raw = localStorage.getItem(USER_KEY);
-    return raw ? JSON.parse(raw) : null;
-  });
+    const value = raw ? JSON.parse(raw) : null;
+    if (value !== null && (!value || typeof value.userId !== 'string')) throw new Error('Invalid cached account.');
+    return value;
+  } catch (error) {
+    console.warn('Unable to restore the cached account; sign in again.', error.name);
+    localStorage.removeItem(USER_KEY);
+    setToken(null);
+    return null;
+  }
+}
+
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(readCachedUser);
   const [ready, setReady] = useState(false);
+  const [sessionMessage, setSessionMessage] = useState('');
 
   useEffect(() => {
-    // If we have a token but stale/no user, we still trust the token; user object is optional.
+    const expire = () => {
+      localStorage.removeItem(USER_KEY);
+      setUser(null);
+      setSessionMessage('Your session expired. Sign in again. Any saved unfinished recording stays on this device for the same account.');
+    };
+    const synchronize = event => {
+      if (event.key === USER_KEY || event.key === 'ft_token' || event.key === null) {
+        setUser(getToken() ? readCachedUser() : null);
+      }
+    };
+    window.addEventListener('ft-auth-expired', expire);
+    window.addEventListener('storage', synchronize);
     setReady(true);
+    return () => {
+      window.removeEventListener('ft-auth-expired', expire);
+      window.removeEventListener('storage', synchronize);
+    };
   }, []);
 
   function persist(auth) {
@@ -27,6 +54,7 @@ export function AuthProvider({ children }) {
     };
     localStorage.setItem(USER_KEY, JSON.stringify(u));
     setUser(u);
+    setSessionMessage('');
   }
 
   async function login(email, password) {
@@ -45,6 +73,7 @@ export function AuthProvider({ children }) {
     setToken(null);
     localStorage.removeItem(USER_KEY);
     setUser(null);
+    setSessionMessage('');
   }
 
   // Merge a partial update into the cached user (e.g. after editing the profile).
@@ -59,7 +88,7 @@ export function AuthProvider({ children }) {
   const isAuthed = !!getToken() && !!user;
 
   return (
-    <AuthContext.Provider value={{ user, ready, isAuthed, login, register, logout, updateUser }}>
+    <AuthContext.Provider value={{ user, ready, isAuthed, login, register, logout, updateUser, sessionMessage }}>
       {children}
     </AuthContext.Provider>
   );

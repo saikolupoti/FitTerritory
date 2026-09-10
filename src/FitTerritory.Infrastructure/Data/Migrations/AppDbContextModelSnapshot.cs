@@ -33,6 +33,9 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                     b.Property<int>("ActivityType")
                         .HasColumnType("integer");
 
+                    b.Property<string>("CompletionReceiptJson")
+                        .HasColumnType("jsonb");
+
                     b.Property<double>("DistanceMeters")
                         .HasColumnType("double precision");
 
