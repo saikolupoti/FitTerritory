@@ -32,17 +32,17 @@ export function territoryOutcome(result) {
   }
   if (result.isReplay) {
     return { label: 'Already saved', title: 'Your activity is already saved', icon: 'check',
-      description: 'The earlier save succeeded. No new rewards were added by this retry. Open your bases to see current ownership.' };
+      description: 'It was saved the first time, so no points were added twice.' };
   }
   const outcomes = {
-    Created: { label: 'Created', title: 'Your walk claimed new ground', icon: 'bases',
-      description: 'Your accepted route is now part of your territory.' },
-    Defended: { label: 'Updated', title: 'Your territory is up to date', icon: 'shield',
-      description: 'Your route joined an existing base. Ground you already own stays yours.' },
-    Captured: { label: 'Captured', title: 'You captured territory', icon: 'bases',
-      description: 'Ownership has changed. Your previous walking points stay yours.' },
+    Created: { label: 'Created', title: 'You claimed new ground!', icon: 'bases',
+      description: 'This area is yours now.' },
+    Defended: { label: 'Updated', title: 'Your base is stronger!', icon: 'shield',
+      description: 'This walk joined a base you already had.' },
+    Captured: { label: 'Captured', title: 'You took ground from a rival!', icon: 'bases',
+      description: result.territory?.previousOwnerUsername ? `Taken from ${result.territory.previousOwnerUsername}.` : 'This area is yours now.' },
     Shared: { label: 'Shared', title: 'You are sharing this ground', icon: 'user',
-      description: 'This claim overlaps a recently claimed base. Both claims remain visible.' },
+      description: 'Someone else claimed here moments ago, so you both keep it.' },
   };
   if (result.territory) {
     return outcomes[result.territory.action] || {
@@ -50,6 +50,6 @@ export function territoryOutcome(result) {
       description: 'Your activity has been saved and the territory result confirmed.',
     };
   }
-  return { label: 'No claim', title: 'Walk saved. No territory claimed.', icon: 'route',
-    description: result.note || 'This activity did not create a territory. Open routes can claim ground too; a loop is not required.' };
+  return { label: 'No claim', title: 'Saved, but no base this time', icon: 'route',
+    description: result.note || 'A longer route has a better chance. The first and last 200 m or so stay hidden and are not claimed.' };
 }

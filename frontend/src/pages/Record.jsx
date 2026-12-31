@@ -9,12 +9,13 @@ import { formatDuration, formatPace } from '../activityPresentation';
 import Icon from '../components/Icon';
 import useMapSheet from '../components/useMapSheet.js';
 import Modal from '../components/Modal';
-import ActivityResult from '../components/ActivityResult';
+import ActivityResult, { isWin } from '../components/ActivityResult';
 import { acquireRecordingLock, deleteRecording, readRecording, saveRecording } from '../recordingStorage';
 import {
   basemapStyle, applyBasemap, mapSource, restartable, DEFAULT_CENTER, territoriesToGeoJSON,
-  addTerritoryLayers, addRouteLayers, setRouteData, clearRoute, attachTerritoryPopup, setMe, frameMe,
+  addTerritoryLayers, addRouteLayers, setRouteData, clearRoute, attachTerritoryPopup, setMe, frameMe, celebrateBase,
 } from '../mapConfig';
+import { loopHint } from '../loopHint';
 import { lastPlace, locationProblem, roughNote, watchMe } from '../location';
 import '../map-screens.css';
 
@@ -112,6 +113,7 @@ export default function Record() {
   routeRef.current = accepted || (drawn ? { coords: drawPoints, breaks: [] }
     : { coords: [...liveCoords, ...tail], breaks: liveBreaks });
   const active = mode === 'live' || mode === 'draw';
+  const loop = useMemo(() => loopHint(livePoints, liveBreaks, head || undefined), [livePoints, liveBreaks, head]);
   const unsaved = active || mode === 'review';
   const canFinish = (mode === 'review' && (drawn ? drawPoints.length >= 3 : livePoints.length >= 2)) ||
     (mode === 'live' && livePoints.length >= 2) || (mode === 'draw' && drawPoints.length >= 3);
@@ -321,6 +323,26 @@ export default function Record() {
     const { coords, breaks } = routeRef.current;
     setRouteData(mapRef.current, coords, { closeLoop: mode === 'draw', showVertices: mode === 'draw', breaks });
   }, [liveCoords, liveBreaks, head, drawPoints, mode, accepted]);
+
+  // Show the new base filling up behind the result.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!isWin(result) || !map) return;
+    let current = true;
+    api.territory(result.territory.territoryId).then((base) => {
+      if (!current || !map.style || !base?.boundary?.length) return;
+      // Its place in the layout: on screen it may still be sliding in.
+      const card = document.querySelector('.activity-result');
+      const bounds = new maplibregl.LngLatBounds();
+      base.boundary.forEach((point) => bounds.extend(point));
+      const beside = card.offsetLeft > window.innerWidth / 3;
+      map.setPadding({ top: 70, right: 0, bottom: 0, left: 0 });
+      map.fitBounds(bounds, { maxZoom: 17, duration: 0, padding: { top: 12, left: 24,
+        right: beside ? window.innerWidth - card.offsetLeft + 24 : 24, bottom: beside ? 40 : window.innerHeight - card.offsetTop + 16 } });
+      celebrateBase(map, base);
+    }).catch((error) => console.warn('The new base could not be shown on the map.', error.message));
+    return () => { current = false; celebrateBase(map, null); };
+  }, [result]);
 
   async function loadTerritories() {
     const map = mapRef.current;
@@ -761,6 +783,9 @@ export default function Record() {
             <progress value={progress} max={100} aria-label="Progress toward minimum claim distance" />
             <span>{meters >= minimum ? 'Far enough to try for a base' : `${Math.ceil(minimum - meters)} m more to try for a base`}</span>
           </div>}
+          {mode === 'live' && loop && <p className={`track-loop ${loop.closed ? 'closed' : ''}`}><Icon name={loop.closed ? 'check' : 'loop'} size={18} />
+            {loop.closed ? 'Loop closed. Stop here to fill everything inside.'
+              : `Go back to your start to fill the loop: ${loop.away < 1000 ? `${loop.away} m` : `${(loop.away / 1000).toFixed(1)} km`}`}</p>}
           {paused && <p className="track-note">Time and distance are on hold. Resume when you start moving again.</p>}
           {recovered && <p className="track-note" role="status">Recovered recording. GPS is stopped, so only the part recorded before the interruption will be saved.</p>}
           {!canFinish && <p className="track-note">{mode === 'review'

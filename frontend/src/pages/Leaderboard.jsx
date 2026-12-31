@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useAuth } from '../auth.jsx';
 import BaseTabs from '../components/BaseTabs.jsx';
 import Icon from '../components/Icon.jsx';
+import { SkeletonRows } from '../components/Skeleton.jsx';
 
 const METRICS = [
   { key: 'points', label: 'Points', unit: '' },
@@ -66,7 +67,7 @@ export default function Leaderboard() {
         </div>
       </div>
 
-      {loading && <div className="muted" role="status">Loading leaderboard...</div>}
+      {loading && <SkeletonRows count={5} label="Loading leaderboard..." />}
       {err && <div className="stack"><div className="error" role="alert">{err}</div>
         <button className="secondary" onClick={() => setReload((value) => value + 1)}><Icon name="refresh" /> Try again</button>
       </div>}

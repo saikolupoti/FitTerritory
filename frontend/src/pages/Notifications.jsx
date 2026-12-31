@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { timeAgo } from '../activityPresentation';
 import Icon from '../components/Icon.jsx';
+import { SkeletonRows } from '../components/Skeleton.jsx';
 
 export default function Notifications() {
   const [items, setItems] = useState([]);
@@ -45,7 +46,7 @@ export default function Notifications() {
         {unread > 0 && <button className="ghost" onClick={readAll}>Mark all read</button>}
       </div>
 
-      {loading && <p className="muted" role="status">Loading your alerts...</p>}
+      {loading && <SkeletonRows label="Loading your alerts..." />}
       {err && <div className="notice error" role="alert">{err} <button className="ghost" onClick={load}>Retry</button></div>}
       {!loading && !err && items.length === 0 && <div className="empty-activity">
         <Icon name="check" size={40} /><h2>You are all caught up</h2>

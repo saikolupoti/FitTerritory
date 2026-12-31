@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
 import AuthLayout from '../components/AuthLayout.jsx';
+import PasswordField from '../components/PasswordField.jsx';
 
 export default function Login() {
   const { login, sessionMessage } = useAuth();
@@ -32,10 +33,7 @@ export default function Login() {
         <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
       </label>
 
-      <label className="stack" style={{ gap: 6 }}>
-        <span className="muted">Password</span>
-        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
-      </label>
+      <PasswordField value={password} onChange={setPassword} autoComplete="current-password" />
 
       {sessionMessage && <p className="muted" role="status">{sessionMessage}</p>}
       {err && <div className="error" role="alert">{err}</div>}

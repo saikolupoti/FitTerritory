@@ -237,6 +237,24 @@ export function addTerritoryLayers(map) {
   // Owner name is shown on tap via attachTerritoryPopup (no glyphs needed).
 }
 
+// Fill a newly won base with green, on top of the ordinary colouring. Null removes it.
+export function celebrateBase(map, base) {
+  if (!mapSource(map, 'territories') || !map.getLayer('route-casing')) return;
+  for (const id of ['claim-fill', 'claim-line']) if (map.getLayer(id)) map.removeLayer(id);
+  if (map.getSource('claim')) map.removeSource('claim');
+  if (!(base?.boundary?.length >= 4)) return;
+  map.addSource('claim', { type: 'geojson', data: territoriesToGeoJSON([base], base.ownerUserId) });
+  map.addLayer({ id: 'claim-fill', type: 'fill', source: 'claim',
+    paint: { 'fill-color': MINE_COLOR, 'fill-opacity': 0, 'fill-opacity-transition': { duration: 1300, delay: 250 } } }, 'route-casing');
+  map.addLayer({ id: 'claim-line', type: 'line', source: 'claim', layout: { 'line-join': 'round' },
+    paint: { 'line-color': MINE_COLOR, 'line-width': 0, 'line-width-transition': { duration: 1300, delay: 250 } } }, 'route-casing');
+  map.once('render', () => {
+    if (!map.style || !map.getLayer('claim-fill')) return;
+    map.setPaintProperty('claim-fill', 'fill-opacity', 0.38);
+    map.setPaintProperty('claim-line', 'line-width', 5);
+  });
+}
+
 // Wire a click popup on territories: tap a base to see who owns it. Pass the
 // maplibregl.Popup constructor from the caller to avoid a second import.
 export function attachTerritoryPopup(map, PopupCtor) {

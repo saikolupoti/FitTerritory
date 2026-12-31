@@ -7,6 +7,8 @@ import BaseThumb from '../components/BaseThumb';
 import RouteThumb from '../components/RouteThumb';
 import Icon from '../components/Icon';
 import Modal from '../components/Modal';
+import ShareCard from '../components/ShareCard';
+import { SkeletonRows } from '../components/Skeleton';
 
 function formatDate(value, withTime = false) {
   const date = new Date(value);
@@ -28,6 +30,7 @@ export default function MyBases() {
   const [historyError, setHistoryError] = useState('');
   const [historyLoading, setHistoryLoading] = useState(false);
   const [detail, setDetail] = useState(null);
+  const [sharing, setSharing] = useState(false);
   const historyRequest = useRef(0);
 
   useEffect(() => {
@@ -76,7 +79,7 @@ export default function MyBases() {
     <div className="wrap stack">
       <h1 className="title">{tab === 'bases' ? 'Your bases' : 'Your activities'}</h1>
       <BaseTabs active={tab} />
-      {loading && <p className="muted" role="status">Loading your {tab === 'bases' ? 'territory' : 'activities'}...</p>}
+      {loading && <SkeletonRows label={`Loading your ${tab === 'bases' ? 'bases' : 'activities'}...`} />}
       {err && <div className="notice error" role="alert">{err}
         <button className="ghost" onClick={() => setVersion((value) => value + 1)}>Retry</button>
       </div>}
@@ -144,20 +147,18 @@ export default function MyBases() {
           <h3>{detail.activityType === 1 ? 'Run' : 'Walk'} saved</h3>
         </div>
         <div className="result-route"><RouteThumb coords={detail.route} breaks={detail.routeBreaks} size={360} height={220} /></div>
-        <dl className="result-metrics">
-          <div><dt>Accepted distance</dt><dd>{(detail.distanceMeters / 1000).toFixed(2)} <small>km</small></dd></div>
-          <div><dt>Activity time</dt><dd>{formatDuration(detail.durationSeconds)}</dd></div>
-          <div><dt>Average pace</dt><dd>{formatPace(detail.durationSeconds, detail.distanceMeters)} <small>/km</small></dd></div>
-          <div><dt>Accepted metres</dt><dd>{Math.floor(detail.distanceMeters).toLocaleString()} <small>m</small></dd></div>
+        <dl className="result-metrics three">
+          <div><dt>Distance</dt><dd>{(detail.distanceMeters / 1000).toFixed(2)} <small>km</small></dd></div>
+          <div><dt>Time</dt><dd>{formatDuration(detail.durationSeconds)}</dd></div>
+          <div><dt>Pace</dt><dd>{formatPace(detail.durationSeconds, detail.distanceMeters)} <small>/km</small></dd></div>
         </dl>
-        <p className="route-context">{detail.isClosedRoute ? 'Qualified for the closed-route bonus.' : 'Did not qualify for a closed-route bonus.'}
-          {' '}This does not indicate whether a base was awarded. Open routes can claim ribbon territory too.
-        </p>
+        {detail.isClosedRoute && <p className="route-context">Loop bonus included.</p>}
         <div className="dialog-actions">
-          <button className="secondary" onClick={() => { setDetail(null); setTab('bases'); }}>View current bases</button>
-          <button onClick={() => setDetail(null)}>Done</button>
+          <button className="secondary" onClick={() => setDetail(null)}>Done</button>
+          <button onClick={() => setSharing(true)}><Icon name="share" size={18} /> Share</button>
         </div>
       </Modal>}
+      {detail && sharing && <ShareCard activity={detail} title={`${detail.activityType === 1 ? 'Run' : 'Walk'} done`} onClose={() => setSharing(false)} />}
     </div>
   );
 }

@@ -296,6 +296,9 @@ Errors look like `{ "error": "message" }`.
 - Colours are CSS variables in `styles.css`; dark mode overrides them. Use the variables: orange for actions and the route, green for your bases, violet for rivals, red only for errors.
 - Below 1000 px the menu is a glass bar floating over the page. `--nav-space` in `styles.css` is the room it needs; anything fixed to the bottom must sit above it. Wider screens use a side menu.
 - `/map` and `/record` are full-screen maps with floating panels (`map-screens.css`). `useMapSheet.js` tells the map which part a panel covers.
+- After a save, `ActivityResult.jsx` celebrates a new base and `Record.jsx` fills it in on the map. `ShareCard.jsx` and `shareImage.js` make a picture to share. Pictures leave the app, so they show only the parts of a route inside bases, never the start or finish, a map or a place name. Keep it that way.
+- `loopHint.js` guides people back to their start. Its distance follows `LoopClosureMeters` in `GeoService.cs`; change both together.
+- The weekly goal (`WeekGoal.jsx`) and "guide seen" are kept on the device only, not on the server.
 - `glass.css` holds the glass look for buttons, menus and floating panels, and the shadows that raise blocks off the page. It loads last, from `main.jsx`. Text and lists stay on solid backgrounds.
 - Maps look for the person at once (`location.js`), without waiting for map tiles. Phones can restart a page's graphics, so read map sources through `mapSource` and redraw on every `style.load`.
 - Only one tab per account can record, enforced with the Web Locks API.

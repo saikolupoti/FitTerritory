@@ -50,3 +50,97 @@
   .app-dialog { padding: 18px; }
   .app-dialog .dialog-actions { bottom: -18px; }
 }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- Waiting: grey shapes in place of the content ---------- */
+.skeleton { display: block; border-radius: 10px; background: linear-gradient(100deg, var(--card-2) 40%, var(--card) 50%, var(--card-2) 60%) 0 0 / 300% 100%; animation: shimmer 1.5s linear infinite; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.skeleton-block { width: 100%; border-radius: 22px; }
+.home-hero .skeleton { background-image: linear-gradient(100deg, rgba(255, 255, 255, .1) 40%, rgba(255, 255, 255, .24) 50%, rgba(255, 255, 255, .1) 60%); background-color: transparent; }
+.skeleton-rows { display: grid; gap: 10px; }
+.skeleton-row { display: flex; align-items: center; gap: 16px; padding: 12px 14px; border-radius: 20px; background: var(--card); box-shadow: var(--raise); }
+.skeleton-row > .skeleton { width: 60px; height: 60px; border-radius: 14px; flex: none; }
+.skeleton-row > span { flex: 1; display: grid; gap: 10px; }
+.skeleton-row span .skeleton { height: 14px; width: 70%; }
+.skeleton-row span .skeleton:first-child { height: 18px; width: 45%; }
+
+/* ---------- Password ---------- */
+.password-field { position: relative; }
+.password-field input { padding-right: 56px; }
+.password-field input::-ms-reveal { display: none; }
+button.password-toggle { position: absolute; right: 4px; top: 50%; margin-top: -22px; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; background: transparent; color: var(--muted); border-radius: 50%; box-shadow: none; }
+button.password-toggle:hover { background: var(--glass-btn); }
+
+/* ---------- Weekly goal ---------- */
+.week-goal { display: flex; align-items: center; gap: 16px; padding: 16px; }
+.week-goal > svg { flex: none; }
+.week-goal circle { fill: none; stroke: var(--card-2); stroke-width: 8; }
+.week-goal circle.part { stroke: var(--primary); stroke-linecap: round; transform: rotate(-90deg); transform-origin: center; }
+.week-goal .reached circle.part { stroke: var(--green); }
+.week-goal text { fill: var(--ink); font-size: 16px; font-weight: 800; }
+.week-goal strong { display: block; font-size: 18px; font-weight: 800; letter-spacing: -.02em; }
+.week-goal .grow span { font-size: 13px; color: var(--muted); }
+.week-goal .ghost { flex: none; font-size: 13px; color: var(--primary); }
+.goal-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-top: 14px; }
+
+/* ---------- Loop hint while walking ---------- */
+.track-loop { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
+.track-loop .icon { color: var(--primary); }
+.track-loop.closed, .track-loop.closed .icon { color: var(--green); }
+
+/* ---------- Guide ---------- */
+.guide > svg { display: block; width: 100%; height: auto; max-height: 34dvh; border-radius: 20px; background: var(--card-2); box-shadow: var(--sink); }
+.guide path, .guide circle { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.guide .g-street { stroke: var(--card); stroke-width: 9; }
+.guide .g-route { stroke: #fc4c02; stroke-width: 5; stroke-dasharray: 520; animation: walk 1.6s ease-out both; }
+.guide .g-mine { fill: #16a34a; fill-opacity: .34; stroke: #16a34a; stroke-width: 2.5; animation: appear .7s .9s both; }
+.guide .g-mine.solid { fill: #8fcfa8; fill-opacity: .9; }
+.guide .g-rival { fill: #8b5cf6; fill-opacity: .34; stroke: #8b5cf6; stroke-width: 2.5; }
+.guide .g-start { fill: #16a34a; stroke: #fff; stroke-width: 3; }
+.guide .g-head { fill: #fc4c02; stroke: #fff; stroke-width: 3; }
+.guide .g-hidden { fill: var(--card); fill-opacity: .7; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 5 6; }
+.guide .g-home { fill: var(--primary); }
+@keyframes walk { from { stroke-dashoffset: 520; } to { stroke-dashoffset: 0; } }
+@keyframes appear { from { opacity: 0; } }
+.guide-text { min-height: 128px; margin-top: 18px; }
+.guide-text h3 { font-size: 22px; font-weight: 800; letter-spacing: -.03em; line-height: 1.25; margin: 0 0 6px; }
+.guide-text p { margin: 0; color: var(--muted); font-size: 16px; }
+.guide-dots { display: flex; justify-content: center; gap: 8px; margin-top: 12px; }
+.guide-dots i { width: 8px; height: 8px; border-radius: 8px; background: var(--line); transition: width .2s ease, background .2s ease; }
+.guide-dots i.on { width: 24px; background: var(--primary); }
+
+/* ---------- A new base: the map stays in view above the card ---------- */
+.app-dialog.win { margin: auto auto calc(14px + env(safe-area-inset-bottom)); max-height: 66dvh; padding-top: 16px; animation: rise .45s cubic-bezier(.2, 1.2, .4, 1) both; }
+@media (min-width: 1000px) { .app-dialog.win { margin: auto 16px auto auto; max-height: calc(100dvh - 32px); } }
+@keyframes rise { from { transform: translateY(60px); opacity: 0; } }
+.win .dialog-heading { margin-bottom: 4px; }
+.win .outcome-symbol { display: none; }
+.win .result-intro h3 { margin: 0 0 4px; }
+.win .result-intro p { margin: 0 0 14px; }
+.win-numbers { display: grid; grid-template-columns: auto 1fr; gap: 12px 28px; font-variant-numeric: tabular-nums; }
+.win-numbers strong { display: block; font-size: 40px; font-weight: 850; letter-spacing: -.05em; line-height: 1.1; color: var(--green); }
+.win-numbers > :first-child strong { color: var(--primary); }
+.win-numbers > div > span { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.win .result-metrics { margin: 18px 0 14px; }
+.result-metrics.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.result-metrics.three dd { font-size: 18px; }
+:is(.win, .guide) .dialog-actions button { min-width: 0; padding-inline: 12px; white-space: nowrap; }
+.track-sheet:empty { visibility: hidden; }
+.confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.confetti i { position: absolute; top: -14px; left: calc(var(--i) * 5.7% + 1%); width: 8px; height: 13px; border-radius: 2px; background: #16a34a; animation: fall calc(1.5s + mod(var(--i) * 7, 5) * .17s) calc(mod(var(--i) * 5, 7) * .07s) ease-in both; }
+.confetti i:nth-child(3n) { background: #fc4c02; }
+.confetti i:nth-child(3n+1) { background: #f5b300; }
+@keyframes fall { 0% { transform: none; opacity: 1; } 75% { opacity: 1; } 100% { transform: translate(calc((mod(var(--i) * 3, 7) - 3) * 9px), 420px) rotate(calc(260deg + var(--i) * 40deg)); opacity: 0; } }
+
+/* ---------- Share picture ---------- */
+.share-card img, .share-wait { display: block; width: min(100%, 45dvh, 416px); height: auto; aspect-ratio: 4 / 5; margin: 0 auto; border-radius: 18px; }
+.share-card p { font-size: 13px; text-align: center; margin: 12px 0 0; }
+.button-link { display: inline-flex; flex: 1; align-items: center; justify-content: center; min-width: 140px; min-height: 46px; padding: 12px 20px; border-radius: 999px; font-weight: 650; background: var(--primary); color: var(--on-primary); box-shadow: var(--glass-tint-rim); }
+.button-link:hover { text-decoration: none; background: var(--primary-hover); }
+.button-link.clear { background: var(--glass-btn); color: var(--ink); box-shadow: var(--glass-btn-rim); }
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton, .guide path, .app-dialog.win { animation: none; }
+  .confetti { display: none; }
+}

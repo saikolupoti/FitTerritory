@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth.jsx';
 import AuthLayout from '../components/AuthLayout.jsx';
+import PasswordField from '../components/PasswordField.jsx';
 
 export default function Register() {
   const { register } = useAuth();
@@ -39,11 +40,7 @@ export default function Register() {
         <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
       </label>
 
-      <label className="stack" style={{ gap: 6 }}>
-        <span className="muted">Password</span>
-        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} maxLength={72} autoComplete="new-password" />
-        <span className="muted">At least 8 characters.</span>
-      </label>
+      <PasswordField value={password} onChange={setPassword} minLength={8} maxLength={72} autoComplete="new-password" hint="At least 8 characters." />
 
       <label className="stack" style={{ gap: 6 }}>
         <span className="muted">City <span style={{ opacity: .6 }}>(optional)</span></span>

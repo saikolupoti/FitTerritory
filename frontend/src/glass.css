@@ -51,7 +51,7 @@
 /* Depth: light comes from above. Blocks rest above the page, buttons go down when pressed,
    boxes you type in are sunk. Lift on hover is only for a mouse; phones get the press. */
 .home-hero { background: var(--hero) linear-gradient(170deg, var(--hero) 35%, color-mix(in srgb, var(--hero) 82%, #000)); box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .35), 0 4px 8px rgba(120, 40, 0, .14), 0 16px 32px rgba(120, 40, 0, .24); }
-.home-stats, .profile-details { background: var(--card); border-radius: 22px; box-shadow: var(--raise); }
+.home-stats, .profile-details, .week-goal { background: var(--card); border-radius: 22px; box-shadow: var(--raise); }
 .home-stats { padding: 14px 0; }
 .home-stats > :first-child { padding-left: 16px; }
 .profile-details { padding: 2px 16px; }
@@ -104,7 +104,7 @@ input:focus, select:focus, textarea:focus { box-shadow: var(--sink), 0 0 0 3px v
   .rows > li, .home-activity-list > li, button, a.icon-button { transform: none !important; transition: none; }
 }
 
-/* Dialogs: the page behind goes soft. */
+/* Dialogs: the page behind goes soft, except behind a win, where the map shows the new base. */
 .app-dialog::backdrop { background: rgba(20, 14, 8, .32); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 
 /* Buttons. Main actions are tinted glass, the rest are clear. The tint stays strong
@@ -135,6 +135,8 @@ button:disabled { box-shadow: none; }
 
 /* Switches: a raised glass thumb. */
 .tabs button.active, .theme-seg > button[aria-pressed="true"] { box-shadow: var(--glass-rim), 0 2px 8px rgba(40, 26, 8, .12); }
+
+.app-dialog.win::backdrop { background: linear-gradient(transparent 40%, rgba(20, 14, 8, .3)); -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 @media (max-width: 999px) {
   /* The top bar floats too, and the page scrolls under it. */

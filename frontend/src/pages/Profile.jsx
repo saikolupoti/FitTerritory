@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
 import { useTheme } from '../theme.jsx';
 import Icon from '../components/Icon.jsx';
 import Modal from '../components/Modal.jsx';
+import Guide from '../components/Guide.jsx';
+import { SkeletonBlock } from '../components/Skeleton.jsx';
 
 const EMOJIS = [
   ['🏃', 'Runner'], ['🚶', 'Walker'], ['🏅', 'Medal'], ['🔥', 'Fire'], ['⚡', 'Lightning'],
@@ -38,6 +40,8 @@ export default function Profile() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [reload, setReload] = useState(0);
+  const [guide, setGuide] = useState(false);
+  const nav = useNavigate();
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
   const [name, setName] = useState('');
@@ -130,7 +134,6 @@ export default function Profile() {
     <div className="wrap stack profile-page">
       <h1 className="title">Profile</h1>
 
-      {loading && <div className="muted" role="status">Loading your profile...</div>}
       {loadError && (
         <div className="stack">
           <div className="error" role="alert">{loadError}</div>
@@ -192,6 +195,7 @@ export default function Profile() {
         )}
       </section>
 
+      {loading && !prof && <SkeletonBlock height={90} label="Loading your profile..." />}
       {prof && <section className="home-stats" aria-label="Your progress">
         <div><strong>{(prof.totalPoints ?? 0).toLocaleString()}</strong><span>points</span></div>
         <div><strong>{(prof.streakCount ?? 0).toLocaleString()}</strong><span>day streak</span></div>
@@ -219,6 +223,8 @@ export default function Profile() {
         {mode === 'auto' && <p className="profile-note">Light from 7 am to 7 pm, then dark. Currently {effective}.</p>}
       </section>
 
+      <button className="secondary" onClick={() => setGuide(true)}><Icon name="info" /> How it works</button>
+      {guide && <Guide onClose={() => setGuide(false)} onStart={() => nav('/record', { state: { activityType: 0 } })} />}
       <button className="secondary profile-logout" onClick={logout}><Icon name="logout" /> Log out</button>
 
       {editing && (

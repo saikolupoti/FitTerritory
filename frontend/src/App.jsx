@@ -106,7 +106,7 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
 
-      <Route path="/" element={<RequireAuth><Shell><Home /></Shell></RequireAuth>} />
+      <Route path="/" element={<RequireAuth><Shell><Home key={user?.userId} /></Shell></RequireAuth>} />
       <Route path="/map" element={<RequireAuth><Shell><MapView /></Shell></RequireAuth>} />
       <Route path="/record" element={<RequireAuth><Shell><Record key={user?.userId} /></Shell></RequireAuth>} />
       <Route path="/leaderboard" element={<RequireAuth><Shell><Leaderboard /></Shell></RequireAuth>} />
