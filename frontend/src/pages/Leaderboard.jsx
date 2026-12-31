@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
+import BaseTabs from '../components/BaseTabs.jsx';
 import Icon from '../components/Icon.jsx';
 
 const METRICS = [
-  { key: 'points', label: 'Points', icon: 'trophy', unit: '' },
-  { key: 'distance', label: 'Distance', icon: 'distance', unit: 'km' },
-  { key: 'bases', label: 'Bases', icon: 'bases', unit: '' },
+  { key: 'points', label: 'Points', unit: '' },
+  { key: 'distance', label: 'Distance', unit: 'km' },
+  { key: 'bases', label: 'Bases', unit: '' },
 ];
 
 export default function Leaderboard() {
@@ -48,22 +49,21 @@ export default function Leaderboard() {
 
   return (
     <div className="wrap stack">
-      <div>
-        <h1 className="title">Leaderboard</h1>
-        <p className="subtitle">Tap a player to see their area on the map.</p>
-      </div>
+      <h1 className="title">Leaderboard</h1>
+      <BaseTabs active="board" />
 
-      <div className="tabs" role="group" aria-label="Leaderboard metric">
-        {METRICS.map((m) => (
-          <button key={m.key} className={metric === m.key ? 'active' : ''} aria-pressed={metric === m.key} onClick={() => setMetric(m.key)}>
-            <Icon name={m.icon} size={16} /> {m.label}
-          </button>
-        ))}
-      </div>
-      <div className="scope" role="group" aria-label="Leaderboard area">
-        <button className={scope === 'global' ? 'active' : ''} aria-pressed={scope === 'global'} onClick={() => setScope('global')}>Everyone</button>
-        <button className={scope === 'city' ? 'active' : ''} aria-pressed={scope === 'city'} onClick={() => setScope('city')}>
-          {scope === 'city' && data?.city ? data.city : 'My city'}</button>
+      <div className="board-filters">
+        <div className="scope" role="group" aria-label="Rank by">
+          {METRICS.map((m) => (
+            <button key={m.key} className={metric === m.key ? 'active' : ''} aria-pressed={metric === m.key}
+              aria-label={`Rank by ${m.label.toLowerCase()}`} onClick={() => setMetric(m.key)}>{m.label}</button>
+          ))}
+        </div>
+        <div className="area" role="group" aria-label="Leaderboard area">
+          <button className={scope === 'global' ? 'active' : ''} aria-pressed={scope === 'global'} onClick={() => setScope('global')}>Everyone</button>
+          <button className={scope === 'city' ? 'active' : ''} aria-pressed={scope === 'city'} onClick={() => setScope('city')}>
+            {scope === 'city' && data?.city ? data.city : 'My city'}</button>
+        </div>
       </div>
 
       {loading && <div className="muted" role="status">Loading leaderboard...</div>}
@@ -100,6 +100,7 @@ export default function Leaderboard() {
             </Link></li>;
           })}
         </ol>
+        {entries.length > 0 && <p className="list-note">Tap a player to see their area on the map.</p>}
       </>}
     </div>
   );

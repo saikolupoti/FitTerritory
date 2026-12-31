@@ -10,10 +10,11 @@ export default function useMapSheet(mapRef, sheetRef, coverRef, deps) {
     const page = sheet.parentElement;
     const update = () => {
       const beside = sheet.offsetWidth < page.offsetWidth * 0.7; // desktop: a panel at the side
-      page.style.setProperty('--sheet', beside ? '0px' : `${sheet.offsetHeight}px`);
+      const gap = page.offsetHeight - sheet.offsetTop - sheet.offsetHeight; // the floating menu below
+      page.style.setProperty('--sheet', beside ? '0px' : `${sheet.offsetHeight + gap}px`);
       page.style.setProperty('--side', beside ? `${sheet.offsetWidth + 16}px` : '0px');
       const padding = beside ? { top: 70, right: sheet.offsetWidth + 16, bottom: 0, left: 0 }
-        : { top: 70, right: 0, bottom: cover.offsetHeight, left: 0 };
+        : { top: 70, right: 0, bottom: cover.offsetHeight + gap, left: 0 };
       const map = mapRef.current;
       if (!map) return;
       // Changing the padding stops a camera animation, so let it finish first.

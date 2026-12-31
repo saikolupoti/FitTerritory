@@ -23,6 +23,7 @@ function RequireAuth({ children }) {
 
 function Shell({ children }) {
   const { mode, effective, cycle } = useTheme();
+  const { pathname } = useLocation();
   const [unread, setUnread] = useState(0);
 
   const themeIcon = mode === 'auto' ? 'auto' : mode === 'light' ? 'sun' : 'moon';
@@ -48,6 +49,9 @@ function Shell({ children }) {
       <header className="topbar">
         <NavLink to="/" className="brand" aria-label="FitTerritory home"><img src="/icons/logo-small.png" alt="" width="34" height="34" />Fit<span>Territory</span></NavLink>
         <div className="user">
+          <NavLink to="/leaderboard" className="ghost topbar-alerts topbar-board icon-button" title="Leaderboard" aria-label="Leaderboard">
+            <Icon name="trophy" />
+          </NavLink>
           <NavLink to="/alerts" className="ghost topbar-alerts icon-button" title="Alerts"
             aria-label={unread > 0 ? `Alerts, ${unread} unread` : 'Alerts'}>
             <Icon name="bell" />
@@ -69,23 +73,23 @@ function Shell({ children }) {
       <nav className="bottomnav" aria-label="Main navigation">
         <Link to="/" className="nav-brand" aria-hidden="true" tabIndex={-1}><img src="/icons/logo-small.png" alt="" width="34" height="34" />Fit<span>Territory</span></Link>
         <NavLink to="/" end className={({ isActive }) => isActive ? 'active' : ''}>
-          <Icon name="home" />Home
+          <Icon name="home" size={24} /><span className="nav-label">Home</span>
         </NavLink>
         <NavLink to="/map" className={({ isActive }) => isActive ? 'active' : ''}>
-          <Icon name="map" />Map
+          <Icon name="map" size={24} /><span className="nav-label">Map</span>
         </NavLink>
         <NavLink to="/record" className={({ isActive }) => 'record-tab' + (isActive ? ' active' : '')}>
           <span className="rec-fab"><Icon name="record" size={24} /></span>
-          <span className="rec-label">Record</span>
+          <span className="nav-label rec-label">Record</span>
         </NavLink>
-        <NavLink to="/bases" className={({ isActive }) => isActive ? 'active' : ''}>
-          <Icon name="bases" />Bases
+        <NavLink to="/bases" className={({ isActive }) => isActive ? 'active' : pathname === '/leaderboard' ? 'holds-board' : ''}>
+          <Icon name="bases" size={24} /><span className="nav-label">Bases</span>
         </NavLink>
         <NavLink to="/leaderboard" className={({ isActive }) => 'nav-board' + (isActive ? ' active' : '')}>
-          <Icon name="trophy" />Leaderboard
+          <Icon name="trophy" size={24} /><span className="nav-label">Leaderboard</span>
         </NavLink>
         <NavLink to="/profile" className={({ isActive }) => isActive ? 'active' : ''}>
-          <Icon name="user" />Profile
+          <Icon name="user" size={24} /><span className="nav-label">Profile</span>
         </NavLink>
       </nav>
     </div>

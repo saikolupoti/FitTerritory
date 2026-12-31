@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { formatDuration, formatPace, timeAgo } from '../activityPresentation';
+import BaseTabs from '../components/BaseTabs';
 import BaseThumb from '../components/BaseThumb';
 import RouteThumb from '../components/RouteThumb';
 import Icon from '../components/Icon';
@@ -74,14 +75,7 @@ export default function MyBases() {
   return (
     <div className="wrap stack">
       <h1 className="title">{tab === 'bases' ? 'Your bases' : 'Your activities'}</h1>
-      <div className="tabs" role="group" aria-label="View bases or activities">
-        <button className={tab === 'bases' ? 'active' : ''} aria-pressed={tab === 'bases'} onClick={() => setTab('bases')}>
-          <Icon name="bases" size={18} /> Bases
-        </button>
-        <button className={tab === 'walks' ? 'active' : ''} aria-pressed={tab === 'walks'} onClick={() => setTab('walks')}>
-          <Icon name="route" size={18} /> Activities
-        </button>
-      </div>
+      <BaseTabs active={tab} />
       {loading && <p className="muted" role="status">Loading your {tab === 'bases' ? 'territory' : 'activities'}...</p>}
       {err && <div className="notice error" role="alert">{err}
         <button className="ghost" onClick={() => setVersion((value) => value + 1)}>Retry</button>

@@ -17,10 +17,10 @@
 .map-head:has(.map-title a) + .map-alerts { top: 122px; }
 .map-alerts > * { pointer-events: auto; box-shadow: var(--shadow-md); max-width: 420px; margin: 0; }
 
-.map-sheet { position: absolute; z-index: 4; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; background: var(--card); border-radius: 24px 24px 0 0; box-shadow: 0 -8px 28px rgba(0, 0, 0, .14); }
+.map-sheet { position: absolute; z-index: 4; left: 14px; right: 14px; bottom: var(--nav-space); display: flex; flex-direction: column; background: var(--card); border-radius: 26px; box-shadow: 0 8px 28px rgba(0, 0, 0, .2); }
 
 /* Map: list of bases */
-.sheet-handle { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: transparent; color: var(--ink); box-shadow: none; border-radius: 24px 24px 0 0; padding: 22px 20px 16px; touch-action: none; }
+.sheet-handle { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: transparent; color: var(--ink); box-shadow: none; border-radius: 26px; padding: 22px 20px 16px; touch-action: none; }
 .sheet-handle:hover { background: transparent; }
 .sheet-handle::before { content: ''; position: absolute; top: 9px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 4px; background: var(--line); }
 .sheet-handle strong { display: block; font-size: 18px; font-weight: 800; letter-spacing: -.02em; }
@@ -28,11 +28,11 @@
 .sheet-handle > .icon { color: var(--muted); transform: rotate(-90deg); transition: transform .2s ease; }
 .map-sheet.open .sheet-handle > .icon { transform: rotate(90deg); }
 .sheet-body { height: 0; visibility: hidden; overflow-y: auto; padding: 0 20px; transition: height .22s ease; }
-.map-sheet.open .sheet-body { height: min(46dvh, 400px); visibility: visible; }
+.map-sheet.open .sheet-body { height: min(46dvh, 400px, calc(100dvh - 268px)); visibility: visible; }
 .sheet-body > p { color: var(--muted); margin: 4px 0 16px; }
 
 /* Record: numbers and controls */
-.track-sheet { max-height: 72%; padding: 20px 20px max(14px, env(safe-area-inset-bottom)); gap: 14px; overflow-y: auto; }
+.track-sheet { max-height: min(72%, calc(100% - var(--nav-space) - 88px)); padding: 20px; gap: 14px; overflow-y: auto; }
 .track-gps { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--green); margin-top: 2px; }
 .track-gps::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: currentColor; flex: none; }
 .track-gps.waiting { color: var(--primary); }
@@ -60,6 +60,7 @@
 /* Leaving by accident would stop GPS, so the menus step aside while recording. */
 .app:has(.map-page) .topbar { display: none; }
 .app:has(.map-page.recording) .bottomnav { display: none; }
+.app:has(.map-page.recording) { --nav-space: calc(14px + env(safe-area-inset-bottom)); }
 
 @media (min-width: 1000px) {
   .map-sheet { left: auto; top: 16px; right: 16px; bottom: 16px; width: 360px; border-radius: 24px; box-shadow: var(--shadow-lg); }

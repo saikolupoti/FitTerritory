@@ -187,10 +187,6 @@ export default function Home() {
             All time: {distance(today.totalDistanceMeters)} km over {today.totalActivities.toLocaleString()} {today.totalActivities === 1 ? 'activity' : 'activities'}</p>}
         </section>
       </div>
-
-      <Link className="home-board" to="/leaderboard">
-        <Icon name="trophy" size={28} /><span><strong>Leaderboard</strong>See who is ahead, and where they walk</span><Icon name="chevron-right" />
-      </Link>
     </main>
   );
 }

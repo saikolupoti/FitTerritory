@@ -48,11 +48,6 @@
 .home-empty-activity { color: var(--muted); padding: 8px 0; }
 .home-empty-activity h3 { font-size: 18px; color: var(--ink); margin-bottom: 4px; }
 
-.home-board { display: flex; align-items: center; gap: 14px; padding: 18px 20px; border-radius: 20px; background: var(--card-2); color: var(--ink); }
-.home-board:hover { text-decoration: none; background: var(--primary-soft); }
-.home-board > .icon:first-child { color: var(--gold-ink); }
-.home-board span { flex: 1; font-weight: 400; font-size: 13px; color: var(--muted); }
-.home-board strong { display: block; font-size: 18px; font-weight: 800; color: var(--ink); letter-spacing: -.02em; }
 .home-total { font-size: 13px; color: var(--muted); }
 
 /* Shared by the recovery notice and the map preview */
