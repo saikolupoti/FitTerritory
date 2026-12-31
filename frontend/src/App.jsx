@@ -46,7 +46,7 @@ function Shell({ children }) {
   return (
     <div className="app">
       <header className="topbar">
-        <NavLink to="/" className="brand" aria-label="FitTerritory home">Fit<span>Territory</span></NavLink>
+        <NavLink to="/" className="brand" aria-label="FitTerritory home"><img src="/icons/logo-small.png" alt="" width="34" height="34" />Fit<span>Territory</span></NavLink>
         <div className="user">
           <NavLink to="/alerts" className="ghost topbar-alerts icon-button" title="Alerts"
             aria-label={unread > 0 ? `Alerts, ${unread} unread` : 'Alerts'}>
@@ -67,7 +67,7 @@ function Shell({ children }) {
       <div className="content">{children}</div>
 
       <nav className="bottomnav" aria-label="Main navigation">
-        <Link to="/" className="nav-brand" aria-hidden="true" tabIndex={-1}>Fit<span>Territory</span></Link>
+        <Link to="/" className="nav-brand" aria-hidden="true" tabIndex={-1}><img src="/icons/logo-small.png" alt="" width="34" height="34" />Fit<span>Territory</span></Link>
         <NavLink to="/" end className={({ isActive }) => isActive ? 'active' : ''}>
           <Icon name="home" />Home
         </NavLink>

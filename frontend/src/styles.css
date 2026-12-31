@@ -108,6 +108,7 @@ a:hover { text-decoration: underline; }
   z-index: 10;
 }
 .topbar .brand { font-weight: 800; font-size: 22px; letter-spacing: -.8px; color: var(--ink); white-space: nowrap; }
+.topbar .brand img, .nav-brand img { width: 34px; height: 34px; margin-right: 9px; vertical-align: -9px; }
 .topbar .brand:hover { text-decoration: none; }
 .topbar .brand span { color: var(--primary); }
 .topbar .user { display: flex; flex: none; gap: 4px; align-items: center; }
@@ -255,7 +256,9 @@ button.row-button:hover, a.row-button:hover { background: transparent; color: va
 /* ---------- Sign in and create account ---------- */
 .auth-page { min-height: 100%; display: flex; flex-direction: column; background: var(--bg); }
 .auth-hero { background: var(--hero); color: #fff; padding: 24px 24px 28px; border-radius: 0 0 32px 32px; }
-.auth-brand { font-size: 18px; font-weight: 850; letter-spacing: -.03em; }
+.auth-brand { display: flex; align-items: center; gap: 14px; font-size: 22px; font-weight: 850; letter-spacing: -.03em; }
+.auth-brand img { width: 64px; height: 64px; }
+@media (max-height: 620px) { .auth-brand img { width: 44px; height: 44px; } }
 .auth-hero p { margin: 0; font-size: 28px; font-weight: 850; letter-spacing: -.04em; line-height: 1.1; }
 .auth-art { display: block; width: 100%; max-width: 420px; max-height: 24dvh; margin: 8px auto 12px; }
 .auth-art path { fill: none; stroke-linecap: round; stroke-linejoin: round; }

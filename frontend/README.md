@@ -130,3 +130,7 @@ The GPS filter and recovery-schema checks use Node's built-in test runner:
 ```powershell
 npm test
 ```
+
+## Logo files
+
+The logo lives in `public/icons`. The glass version is used for the home-screen icons and the sign-in screens; the flat version (`logo-small.png`, `favicon.png`) is for the top bar, side menu and browser tab, where fine detail would blur. `public/site.webmanifest` lists the Android icons.

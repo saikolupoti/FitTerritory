@@ -3,7 +3,7 @@ export default function AuthLayout({ title, onSubmit, children }) {
   return (
     <div className="auth-page">
       <div className="auth-hero">
-        <div className="auth-brand">FitTerritory</div>
+        <div className="auth-brand"><img src="/icons/icon-192.png" alt="" width="64" height="64" />FitTerritory</div>
         <svg viewBox="0 0 320 180" aria-hidden="true" className="auth-art">
           <path className="street" d="M-10 52 330 20M-10 128l340-32M58-10l26 200M168-10l22 200M268-10l14 200" />
           <path className="ground rival" d="m196 40 66-8 8 52-66 8Z" />
