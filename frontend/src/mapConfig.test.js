@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { basemapStyle, applyBasemap, OSM_STYLE, territoriesToGeoJSON, lineToGeoJSON, routeHeading, playerFrame } from './mapConfig.js';
+import {
+  basemapStyle, applyBasemap, OSM_STYLE, territoriesToGeoJSON, lineToGeoJSON, routeHeading, playerFrame, mapSource, setMe, setRouteData,
+} from './mapConfig.js';
 
 // Validate against the style specification already installed with MapLibre.
 const require = createRequire(import.meta.url);
@@ -40,6 +42,7 @@ test('live theme switches update only basemap paint and preserve gameplay overla
   const source = { type: 'vector' };
   const updates = [];
   const map = {
+    style: {},
     getSource(id) { assert.equal(id, 'basemap'); return source; },
     getLayer(id) { return layers.get(id); },
     setPaintProperty(id, property, value) {
@@ -62,6 +65,7 @@ test('live theme switches update only basemap paint and preserve gameplay overla
 test('incomplete map loading cannot leave a partially updated theme', (t) => {
   const warning = t.mock.method(console, 'warn', () => {});
   const map = {
+    style: {},
     getSource() { return {}; },
     getLayer() { return undefined; },
     setPaintProperty() { assert.fail('Wait until all basemap layers are ready'); },
@@ -102,4 +106,13 @@ test('ground captured out of the middle of a base is drawn as a hole', () => {
   const rings = (value) => territoriesToGeoJSON([value], 'me').features[0].geometry.coordinates;
   assert.deepEqual(rings({ ...base, holes: [hole] }), [boundary, hole]);
   assert.deepEqual(rings(base), [boundary]);
+});
+
+test('nothing touches the map while its graphics are restarting', () => {
+  const map = { style: null, getSource() { throw new Error('no style'); } };
+  assert.equal(mapSource(map, 'route'), undefined);
+  assert.equal(mapSource(null, 'route'), undefined);
+  applyBasemap(map, 'dark');
+  setMe(map, { lat: 17, lng: 78, accuracy: 10 });
+  setRouteData(map, [[78, 17], [78.1, 17]]);
 });

@@ -82,8 +82,20 @@ export function basemapStyle(theme = 'light') {
 }
 
 // Change only basemap paint: replacing the style would discard live GPS overlays.
+// Phones can restart the graphics of a page, often after it was in the background. MapLibre has
+// no style until it is back and throws if asked for a source, so always ask through this.
+// It then fires 'style.load' again, which is when pages redraw.
+export function mapSource(map, id) {
+  return map?.style ? map.getSource(id) : undefined;
+}
+
+// If that happens before the style was ready, MapLibre has nothing to bring back: start it again.
+export function restartable(map, theme) {
+  map.on('webglcontextrestored', () => { if (!map.style) map.setStyle(basemapStyle(theme)); });
+}
+
 export function applyBasemap(map, theme = 'light') {
-  if (!map) return;
+  if (!map?.style) return;
   const layers = basemapLayers(theme);
   if (!map.getSource('basemap') || layers.some((layer) => !map.getLayer(layer.id))) {
     console.warn('Unable to update basemap theme: vector layers are not ready. Existing map layers are unchanged.');
@@ -118,7 +130,7 @@ function circleAround({ lat, lng, accuracy }) {
 
 // Blue dot for the person, with a circle showing how sure the device is. Null removes it.
 export function setMe(map, fix) {
-  if (!map) return;
+  if (!map?.style) return;
   const data = { type: 'FeatureCollection', features: !fix ? [] : [
     { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [circleAround(fix)] } },
     { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [fix.lng, fix.lat] } },
@@ -207,6 +219,7 @@ function arrowImage(size) {
 
 // Adds the territory fill/line layers to a loaded map (green = mine, violet = rivals).
 export function addTerritoryLayers(map) {
+  if (mapSource(map, 'territories')) return;
   map.addSource('territories', { type: 'geojson', data: territoriesToGeoJSON([], null) });
   map.addLayer({
     id: 'terr-fill', type: 'fill', source: 'territories',
@@ -258,6 +271,7 @@ export function attachTerritoryPopup(map, PopupCtor) {
 //  - vertex dots (draw mode)
 //  - a green start dot + orange current/head dot with a heading arrow
 export function addRouteLayers(map) {
+  if (mapSource(map, 'route')) return;
   map.addSource('route', { type: 'geojson', data: lineToGeoJSON([]) });
   map.addLayer({
     id: 'route-casing', type: 'line', source: 'route',
@@ -308,7 +322,7 @@ export function addRouteLayers(map) {
 //  showVertices — render a dot at every point (draw mode)
 //  breaks       — indexes where a new stretch begins after a GPS gap
 export function setRouteData(map, coords, { closeLoop = false, showVertices = false, breaks = [] } = {}) {
-  if (!map || !map.getSource('route')) return;
+  if (!mapSource(map, 'route')) return;
   const line = closeLoop && coords.length >= 3 ? [...coords, coords[0]] : coords;
   map.getSource('route').setData(lineToGeoJSON(line, breaks));
 

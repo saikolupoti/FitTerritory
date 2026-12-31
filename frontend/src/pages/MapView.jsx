@@ -6,8 +6,8 @@ import { useAuth } from '../auth.jsx';
 import { useTheme } from '../theme.jsx';
 import Icon from '../components/Icon.jsx';
 import useMapSheet from '../components/useMapSheet.js';
-import { basemapStyle, applyBasemap, DEFAULT_CENTER, territoriesToGeoJSON, addTerritoryLayers, attachTerritoryPopup, playerFrame, setMe, frameMe } from '../mapConfig';
-import { locationProblem, roughNote, watchMe } from '../location';
+import { basemapStyle, mapSource, restartable, applyBasemap, DEFAULT_CENTER, territoriesToGeoJSON, addTerritoryLayers, attachTerritoryPopup, playerFrame, setMe, frameMe } from '../mapConfig';
+import { lastPlace, locationProblem, roughNote, watchMe } from '../location';
 import '../map-screens.css';
 
 export default function MapView() {
@@ -29,6 +29,7 @@ export default function MapView() {
   const meRef = useRef(null);
   const movedRef = useRef(false); // the person dragged the map, so do not move it for them
   const initialTheme = useRef(effective);
+  const initialPlace = useRef(focus || (!playerId && lastPlace()) || null);
   const [nearby, setNearby] = useState([]); // the bases listed: nearby ones, or one player's
   const [player, setPlayer] = useState(null);
   const [err, setErr] = useState('');
@@ -41,11 +42,13 @@ export default function MapView() {
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: basemapStyle(initialTheme.current),
-      center: DEFAULT_CENTER,
-      zoom: 14,
+      center: initialPlace.current ? [initialPlace.current.lng, initialPlace.current.lat] : DEFAULT_CENTER,
+      zoom: 15,
       attributionControl: { compact: false },
     });
     mapRef.current = map;
+    restartable(map, initialTheme.current);
+    let drawnBefore = false;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
 
     // This button moves the map; the dot itself is drawn by setMe.
@@ -68,12 +71,16 @@ export default function MapView() {
       setMapError('Some map content could not be loaded. Check your connection and reopen the map to retry.');
     });
 
-    map.on('load', () => {
+    // Not 'load', which also waits for every map tile to download.
+    map.on('style.load', () => {
       map.resize();
       addTerritoryLayers(map);
-      attachTerritoryPopup(map, maplibregl.Popup);
+      if (meRef.current) setMe(map, meRef.current);
       setReady(true);
+      if (drawnBefore) loadRef.current({ keepView: true });
+      drawnBefore = true;
     });
+    attachTerritoryPopup(map, maplibregl.Popup);
 
     const ro = new ResizeObserver(() => map.resize());
     ro.observe(containerRef.current);
@@ -105,7 +112,7 @@ export default function MapView() {
         if (!isCurrent()) return;
         // A malformed ID in the address does not reach the API, which then answers with the page itself.
         if (!Array.isArray(found?.bases)) throw new Error('This player was not found.');
-        map.getSource('territories')?.setData(territoriesToGeoJSON(found.bases, user?.userId));
+        mapSource(map, 'territories')?.setData(territoriesToGeoJSON(found.bases, user?.userId));
         setPlayer(found);
         setNearby(found.bases);
         const frame = playerFrame(found.bases);
@@ -117,32 +124,32 @@ export default function MapView() {
         return;
       }
 
+      const hasFocus = Number.isFinite(focusLat) && Number.isFinite(focusLng);
+      const known = hasFocus ? { lat: focusLat, lng: focusLng } : meRef.current;
+      const nearKnown = known && api.nearbyTerritories(known.lat, known.lng, 5000);
+      nearKnown?.catch(() => {}); // reported below, unless the other request fails first
       const mine = await api.myTerritories();
       if (!isCurrent()) return;
 
       // Look around the chosen base, else where the person is. Until their location is
       // known, use their first base; it is replaced as soon as a position arrives.
-      let center = map.getCenter();
-      if (Number.isFinite(focusLat) && Number.isFinite(focusLng)) {
-        center = { lat: focusLat, lng: focusLng };
-      } else if (meRef.current) {
-        center = meRef.current;
-      } else if (mine && mine.length) {
+      let center = known || map.getCenter();
+      if (!known && mine && mine.length) {
         center = { lat: mine[0].centerLat, lng: mine[0].centerLng };
       }
 
-      const near = await api.nearbyTerritories(center.lat, center.lng, 5000);
+      const near = await (nearKnown || api.nearbyTerritories(center.lat, center.lng, 5000));
       if (!isCurrent()) return;
 
       const byId = new Map();
       (near || []).forEach((t) => byId.set(t.id, t));
       (mine || []).forEach((t) => byId.set(t.id, t));
       const all = [...byId.values()];
-      map.getSource('territories')?.setData(territoriesToGeoJSON(all, user?.userId));
+      mapSource(map, 'territories')?.setData(territoriesToGeoJSON(all, user?.userId));
       setNearby(near || []);
 
       if (keepView) return;
-      if (Number.isFinite(focusLat) && Number.isFinite(focusLng)) {
+      if (hasFocus) {
         map.flyTo({ center: [focusLng, focusLat], zoom: 16 });
       } else if (meRef.current) {
         frameMe(map, meRef.current);
@@ -166,31 +173,39 @@ export default function MapView() {
   useEffect(() => {
     setPlayer(null);
     setNearby([]);
-    mapRef.current?.getSource('territories')?.setData(territoriesToGeoJSON([], null));
+    mapSource(mapRef.current, 'territories')?.setData(territoriesToGeoJSON([], null));
   }, [playerId]);
 
+  const wantsMe = !playerId && !Number.isFinite(focusLat);
+  useEffect(() => { movedRef.current = false; }, [playerId, focusLat, focusLng]);
+  const loadRef = useRef(load);
+  loadRef.current = load;
   useEffect(() => {
-    if (ready) load();
+    if (ready) load({ keepView: wantsMe && movedRef.current });
     return () => { requestRef.current += 1; };
-  }, [ready, load]);
+  }, [ready, load, wantsMe]);
 
   // Keep the dot on the person while the page is open, and centre on them when they are first
   // found or when a rough position becomes a good one. Not needed to look at one base or player.
-  const wantsMe = ready && !playerId && !Number.isFinite(focusLat);
+  // This does not wait for the map: finding the position is the slow part.
   useEffect(() => {
     if (!wantsMe) return;
     let framed = null;
-    movedRef.current = false;
     return watchMe((fix) => {
+      const map = mapRef.current;
+      if (!map) return;
       meRef.current = fix;
-      setMe(mapRef.current, fix);
+      const drawn = Boolean(mapSource(map, 'territories'));
+      if (drawn) setMe(map, fix);
       setLocationNote(roughNote(fix));
       if (framed && fix.accuracy > framed.accuracy / 2) return;
       if (framed && framed.accuracy <= 50) return;
       framed = fix;
-      load({ keepView: movedRef.current });
+      // Go there before the map has loaded, so it downloads the right area first time.
+      if (!drawn) { if (!movedRef.current) frameMe(map, fix, { duration: 0 }); return; }
+      loadRef.current({ keepView: movedRef.current });
     }, (error) => setLocationNote(locationProblem(error)));
-  }, [wantsMe, load]);
+  }, [wantsMe]);
 
   useMapSheet(mapRef, sheetRef, handleRef, [ready]);
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { locationProblem, roughNote, watchMe } from './location.js';
+import { lastPlace, locationProblem, roughNote, watchMe } from './location.js';
 
 function fakeGeo() {
   const geo = { watchPosition(ok, fail, options) { Object.assign(geo, { ok, fail, options }); return 7; }, clearWatch(id) { geo.cleared = id; } };
@@ -44,4 +44,25 @@ test('messages say what is wrong', () => {
   assert.equal(roughNote({ accuracy: 40 }), '');
   assert.match(roughNote({ accuracy: 640 }), /600 m/);
   assert.match(roughNote({ accuracy: 5200 }), /5 km/);
+});
+
+test('watchMe shows the position the phone already has until GPS answers', () => {
+  const geo = fakeGeo(), seen = [];
+  let known;
+  geo.getCurrentPosition = (ok, fail, options) => { known = ok; geo.quick = options; };
+  const at = (latitude) => ({ coords: { latitude, longitude: 78, accuracy: 60 }, timestamp: 1000 });
+
+  watchMe((fix) => seen.push(fix.lat), () => {}, geo);
+  assert.equal(geo.quick.enableHighAccuracy, false);
+  known(at(1));
+  geo.fix(2, 10, 2000);
+  assert.deepEqual(seen, [1, 2]);
+  assert.equal(lastPlace().lat, 2);
+
+  watchMe((fix) => seen.push(fix.lat), () => {}, geo);
+  geo.fix(3, 10, 3000);
+  known(at(4)); // too late: GPS is better
+  watchMe((fix) => seen.push(fix.lat), () => {}, geo)();
+  known(at(5)); // the page was left
+  assert.deepEqual(seen, [1, 2, 3]);
 });

@@ -12,10 +12,10 @@ import Modal from '../components/Modal';
 import ActivityResult from '../components/ActivityResult';
 import { acquireRecordingLock, deleteRecording, readRecording, saveRecording } from '../recordingStorage';
 import {
-  basemapStyle, applyBasemap, DEFAULT_CENTER, territoriesToGeoJSON,
+  basemapStyle, applyBasemap, mapSource, restartable, DEFAULT_CENTER, territoriesToGeoJSON,
   addTerritoryLayers, addRouteLayers, setRouteData, clearRoute, attachTerritoryPopup, setMe, frameMe,
 } from '../mapConfig';
-import { locationProblem, roughNote, watchMe } from '../location';
+import { lastPlace, locationProblem, roughNote, watchMe } from '../location';
 import '../map-screens.css';
 
 function pathMeters(coords) {
@@ -220,12 +220,15 @@ export default function Record() {
     if (step !== 'track' || !recoveryReady || recovery) return;
     let removed = false;
     let movedByHand = false;
+    let me = null;
+    const place = lastPlace();
     const map = new maplibregl.Map({
       container: containerRef.current, style: basemapStyle(effective),
-      center: DEFAULT_CENTER, zoom: 15,
+      center: place ? [place.lng, place.lat] : DEFAULT_CENTER, zoom: 16,
       attributionControl: { compact: false },
     });
     mapRef.current = map;
+    restartable(map, effective);
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     map.addControl(new maplibregl.GeolocateControl({
       positionOptions: { enableHighAccuracy: true }, trackUserLocation: false,
@@ -234,28 +237,35 @@ export default function Record() {
     map.on('error', () => {
       if (!removed) setMapErr('Some map tiles could not load. GPS recording is independent of the basemap.');
     });
-    map.on('load', () => {
+    let drawnBefore = false;
+    // Not 'load', which also waits for every map tile to download.
+    map.on('style.load', () => {
       if (removed) return;
       map.resize();
       addTerritoryLayers(map);
-      attachTerritoryPopup(map, maplibregl.Popup);
+      setMe(map, modeRef.current === 'idle' ? me : null);
       addRouteLayers(map);
       const { coords, breaks } = routeRef.current;
       setRouteData(map, coords, {
         closeLoop: modeRef.current === 'draw', showVertices: modeRef.current === 'draw', breaks,
       });
-      if (coords.length) {
+      if (coords.length && !drawnBefore) {
         const bounds = new maplibregl.LngLatBounds();
         coords.forEach(point => bounds.extend(point));
         map.fitBounds(bounds, { padding: 50, maxZoom: 17, duration: 0 });
       }
+      drawnBefore = true;
       loadTerritories();
-      if (modeRef.current !== 'idle') return;
+    });
+    attachTerritoryPopup(map, maplibregl.Popup);
+    // Do not wait for the map: finding the position is the slow part.
+    if (modeRef.current === 'idle') {
       setLocationNote('Finding your location...');
       let framed = null;
       stopPreviewRef.current = watchMe((fix) => {
         if (removed || modeRef.current !== 'idle') return;
-        setMe(map, fix);
+        me = fix;
+        if (mapSource(map, 'territories')) setMe(map, fix);
         setLocationNote(roughNote(fix));
         if (movedByHand || (framed && (framed.accuracy <= 50 || fix.accuracy > framed.accuracy / 2))) return;
         framed = fix;
@@ -264,7 +274,7 @@ export default function Record() {
       }, (error) => {
         if (!removed && modeRef.current === 'idle') setLocationNote(locationProblem(error));
       });
-    });
+    }
     // Moving the map by hand stops it following until the person asks to be centred again.
     map.on('dragstart', (event) => {
       if (event.originalEvent) movedByHand = true;
@@ -302,7 +312,7 @@ export default function Record() {
     const map = mapRef.current;
     if (!map) return;
     const update = () => applyBasemap(map, effective);
-    if (map.getSource('basemap')) update();
+    if (mapSource(map, 'basemap')) update();
     else map.once('style.load', update);
     return () => { map.off('style.load', update); };
   }, [effective, step]);
@@ -314,7 +324,7 @@ export default function Record() {
 
   async function loadTerritories() {
     const map = mapRef.current;
-    if (!map?.getSource('territories')) return;
+    if (!mapSource(map, 'territories')) return;
     const request = ++mapRequestRef.current;
     const center = map.getCenter();
     try {
@@ -323,7 +333,7 @@ export default function Record() {
       ]);
       if (mapRef.current !== map || request !== mapRequestRef.current) return;
       const unique = new Map([...near, ...mine].map((t) => [t.id, t]));
-      map.getSource('territories').setData(territoriesToGeoJSON([...unique.values()], user?.userId));
+      mapSource(map, 'territories')?.setData(territoriesToGeoJSON([...unique.values()], user?.userId));
       setMapErr('');
     } catch (error) {
       if (mapRef.current === map && request === mapRequestRef.current) setMapErr(`Territory map unavailable: ${error.message}`);
