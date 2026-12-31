@@ -439,9 +439,9 @@ button.record .rec-dot {
 /* ---------- Route thumbnail (SVG) ---------- */
 .route-thumb-bg { fill: var(--card-2); }
 .route-thumb-casing { stroke: var(--card); }
-.route-thumb-line { stroke: var(--primary); }
+.route-thumb-line { stroke: #fc4c02; }
 .route-thumb-start { fill: #16a34a; stroke: var(--card); stroke-width: 1.5; }
-.route-thumb-end { fill: var(--primary); stroke: var(--card); stroke-width: 1.5; }
+.route-thumb-end { fill: #fc4c02; stroke: var(--card); stroke-width: 1.5; }
 .route-thumb-empty { fill: var(--muted); font-size: 12px; }
 
 /* ---------- Walk history grid ---------- */

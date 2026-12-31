@@ -26,6 +26,8 @@ const paths = {
   activity: 'M2 12h5l3-8 4 16 3-8h5',
   'chevron-right': 'm9 5 7 7-7 7',
   stop: 'M6 6h12v12H6Z',
+  pause: 'M8 5v14m8-14v14',
+  play: 'm7 4 13 8-13 8Z',
   edit: 'm15 4 5 5M4 20l5-1L21 7l-4-4L5 15ZM4 20l1-5',
   route: 'M7 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm14 14a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 5h7a4 4 0 0 1 0 8H8a3 3 0 0 0 0 6h7',
   alert: 'm12 3 10 18H2Zm0 6v5m0 3v.01',

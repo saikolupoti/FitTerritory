@@ -12,6 +12,7 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<User> Users => Set<User>();
     public DbSet<Activity> Activities => Set<Activity>();
     public DbSet<ActivityPoint> ActivityPoints => Set<ActivityPoint>();
+    public DbSet<ActivityRawTrack> ActivityRawTracks => Set<ActivityRawTrack>();
     public DbSet<Territory> Territories => Set<Territory>();
     public DbSet<Capture> Captures => Set<Capture>();
     public DbSet<Notification> Notifications => Set<Notification>();
@@ -77,6 +78,17 @@ public class AppDbContext : DbContext, IAppDbContext
             e.HasOne(p => p.Activity)
                 .WithMany(a => a.Points)
                 .HasForeignKey(p => p.ActivityId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // A separate table, so ordinary activity queries never load these large rows.
+        builder.Entity<ActivityRawTrack>(e =>
+        {
+            e.HasKey(t => t.ActivityId);
+            e.Property(t => t.ReadingsJson).HasColumnType("jsonb");
+            e.HasOne(t => t.Activity)
+                .WithOne()
+                .HasForeignKey<ActivityRawTrack>(t => t.ActivityId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

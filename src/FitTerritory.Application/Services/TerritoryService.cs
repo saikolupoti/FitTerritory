@@ -35,9 +35,10 @@ public class TerritoryService : ITerritoryService
         _cfg = cfg.Value;
     }
 
-    public async Task<string?> ResolveCityAsync(IReadOnlyList<ActivityPoint> points)
+    public async Task<string?> ResolveCityAsync(
+        IReadOnlyList<ActivityPoint> points, IReadOnlyList<int>? breaks = null)
     {
-        var claim = _geo.BuildTrackTerritory(points, _cfg.CorridorRadiusMeters);
+        var claim = _geo.BuildTrackTerritory(points, _cfg.CorridorRadiusMeters, breaks);
         if (claim == null) return null;
         var center = claim.Centroid;
         return await _geocoder.CityAsync(center.Y, center.X);
@@ -47,7 +48,7 @@ public class TerritoryService : ITerritoryService
         Activity activity, IReadOnlyList<ActivityPoint> points, string? city)
     {
         // The exact walked-track shape (corridor ribbon + interior fill for loops).
-        var claim = _geo.BuildTrackTerritory(points, _cfg.CorridorRadiusMeters);
+        var claim = _geo.BuildTrackTerritory(points, _cfg.CorridorRadiusMeters, activity.RouteBreaks);
         if (claim == null) return null;
 
         var challenger = await _db.Users.FindAsync(activity.UserId);

@@ -20,7 +20,7 @@ export default function ActivityResult({ result, coords, activityType, onClose, 
         <p>{outcome.description}</p>
       </div>
       {coords.length >= 2 && <div className="result-route">
-        <RouteThumb coords={coords} size={360} height={190} />
+        <RouteThumb coords={coords} breaks={result.routeBreaks} size={360} height={190} />
         <span>{activityType === 1 ? 'Run' : 'Walk'} route after processing</span>
       </div>}
       <dl className="result-metrics">

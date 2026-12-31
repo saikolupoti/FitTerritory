@@ -192,7 +192,7 @@ export default function Home() {
                   return (
                     <li key={activity.id}>
                       <Link className="home-activity" to="/bases" state={historyState}>
-                        <span className="home-route-thumbnail"><RouteThumb coords={activity.route} size={64} height={64} stroke={2.5} /></span>
+                        <span className="home-route-thumbnail"><RouteThumb coords={activity.route} breaks={activity.routeBreaks} size={64} height={64} stroke={2.5} /></span>
                         <span className="home-activity-copy">
                           <strong>{activity.activityType === 1 ? 'Run' : 'Walk'}</strong>
                           <span>{distance(activity.distanceMeters)} km <span aria-hidden="true">&middot;</span> {formatDuration(activity.durationSeconds)}</span>

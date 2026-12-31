@@ -147,7 +147,7 @@ src/FitTerritory.Api                        Program.cs, Controllers, Middleware,
 tests/FitTerritory.Tests                    RuleTests (no database), ApiTests (needs PostGIS)
 frontend/src
     api.js, auth.jsx, theme.jsx             API client, session, light/dark theme
-    gpsFilter.js                            smooths live GPS and rejects bad readings
+    gpsFilter.js                            cleans GPS, live and again on finish
     recordingStorage.js                     crash-safe local backup of a recording
     mapConfig.js                            map style and territory/route layers
     pages/, components/                     screens and shared UI
@@ -161,11 +161,14 @@ Suggested reading order: `ActivityService.CompleteAsync`, `TerritoryService.Proc
 
 **In the browser** (`Record.jsx`)
 
-1. `watchPosition` delivers readings. `gpsFilter.js` drops inaccurate or impossible ones,
-   smooths the rest and ignores movement under 3 m.
-2. Every accepted point is written to IndexedDB, so a crash or reload does not lose the walk.
+1. `watchPosition` delivers readings. `createGpsTracker` waits for three that agree, drops
+   inaccurate or impossible ones, smooths the rest, and holds still while the person does.
+2. Every new reading is added to IndexedDB, so a crash or reload does not lose the walk.
    A screen wake lock keeps the phone awake where the browser supports it.
-3. Nothing is sent to the server until **Stop & save**. Then three calls run in order:
+   **Pause** stops GPS and the timer.
+3. On **Stop & save**, `cleanRoute` smooths the whole recording again. It can look ahead as
+   well as back, so the saved distance is more accurate than, and can differ from, the live one.
+4. Nothing is sent to the server until then. Three calls run in order:
    `start`, `PUT points`, `complete`. All three can be retried safely.
 
 **On the server** (`ActivityService.CompleteAsync`, one database transaction)
@@ -173,7 +176,9 @@ Suggested reading order: `ActivityService.CompleteAsync`, `TerritoryService.Proc
 1. Lock this activity. If it is already finished, return the stored receipt.
 2. Clean the points: drop accuracy worse than 40 m and jumps faster than 12 m/s.
 3. Remove vehicle travel and keep the longest walk/run portion.
-4. Work out distance, duration, and start and end from the GPS timestamps.
+4. Find gaps: more than 30 s without GPS *and* more than 50 m moved. They split the route
+   (`RouteBreaks`) and are not drawn, counted or claimed. `gpsFilter.js` uses the same rule.
+   Then work out distance, duration (minus pauses), and start and end from GPS timestamps.
 5. Look up the city, *before* the shared lock because this is an external call.
 6. Take the global territory lock.
 7. Reject the activity if there is no usable route, the average speed is too high, the
@@ -206,6 +211,7 @@ The values live in `appsettings.json` under `Activity` and `Territory`.
 | Smallest piece an owner keeps | 300 m² |
 | Sharing window | 60 s |
 | Capture cooldown | 0 hours (off) |
+| GPS gap | over 30 s without GPS and over 50 m moved; at most 200 per route |
 | Points per activity | at most 50,000 GPS points |
 | Oldest recording accepted | 30 days |
 
@@ -218,7 +224,8 @@ The browser sends its UTC offset for this. A missed day resets it.
 | --- | --- | --- |
 | `Users` | Account, points, streak, city | Email is unique; usernames are not |
 | `Activities` | One walk or run | `RouteLine` is the accepted path; `CompletionReceiptJson` is the receipt |
-| `ActivityPoints` | Raw uploaded GPS points | Never cleaned up, so this grows fastest |
+| `ActivityPoints` | Cleaned GPS points sent by the app | Never cleaned up, so this grows fastest |
+| `ActivityRawTracks` | Original phone readings, one row per activity | Only for improving old routes later; exact location data, so never expose it |
 | `Territories` | Bases | One polygon each, may contain holes; `Version` guards concurrent edits |
 | `Captures` | Ownership history | Deleted together with its base |
 | `Notifications` | In-app alerts | |
@@ -259,7 +266,7 @@ Errors look like `{ "error": "message" }`.
 | `POST /api/activities/start` | Create an activity (safe to retry with the same client ID) |
 | `POST /api/activities/{id}/points` | Append points |
 | `PUT /api/activities/{id}/points` | Replace all points (what the web app uses) |
-| `POST /api/activities/{id}/complete?utcOffsetMinutes=` | Finish and get the receipt |
+| `POST /api/activities/{id}/complete?utcOffsetMinutes=&pausedSeconds=` | Finish and get the receipt |
 | `GET /api/territories/mine` | Your bases |
 | `GET /api/territories/nearby?lat=&lng=&radius=` | Bases near a position, 20 km at most |
 | `GET /api/territories/{id}`, `GET /api/territories/{id}/history` | One base, and its history |
@@ -381,7 +388,8 @@ The Dockerfile targets hosts such as Render that set `PORT`; Supabase and Neon b
 
 5. Real push notifications. `LoggingPushSender` only writes to the log, and the web app
    never registers a device token.
-6. A long GPS pause during a recording is joined with a straight line.
+6. Routes are not matched to streets, so a line can still be 5-10 m off near buildings. Matching
+   needs a paid or self-hosted service.
 7. History is deleted when a base is fully captured or merged.
 8. The map loads bases around one position and does not load more as you pan.
 9. No installable or offline app, and no native background tracking.
@@ -390,7 +398,7 @@ The Dockerfile targets hosts such as Render that set `PORT`; Supabase and Neon b
 
 10. Unused code: `HexGrid`, `BuildHexTerritory`, `OverlapFraction`, `EnergyPoints`, the
     overlap thresholds, `MinAreaSqMeters` and the Redis package. Remove it or use it.
-11. `ActivityPoints` grows forever; it could be deleted some time after completion.
+11. `ActivityPoints` and `ActivityRawTracks` grow forever. Decide how long to keep them.
 12. The global territory lock limits throughput. Lock by map area if traffic grows.
 13. The ribbon is slightly narrower east-west away from the equator (degrees, not metres).
 14. The frontend ships as one bundle of about 1.3 MB (about 376 KB compressed). Load map pages on demand.

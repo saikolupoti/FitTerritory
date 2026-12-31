@@ -29,7 +29,7 @@ frontend from the same origin.
   boundaries and server-side aggregates rather than a truncated history list.
 - **Map** — your bases are green and rivals' are red, independently of the blue
   interface and route accent.
-- **Record** — live distance/time/pace, GPS quality, and estimated claim eligibility
+- **Record** — pause/resume, a followed orange route, live distance/time/pace, GPS quality, and estimated claim eligibility
   from `/api/activities/rules`. Open routes can claim ribbon territory; no loop is
   required. The server remains authoritative for accepted distance and claims.
 - **Results** — explain Created / Updated / Shared / Captured / No claim and

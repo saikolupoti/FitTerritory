@@ -4,7 +4,7 @@ import maplibregl from 'maplibre-gl';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
 import { useTheme } from '../theme.jsx';
-import { createGpsTracker, haversine } from '../gpsFilter';
+import { cleanRoute, createGpsTracker, findBreaks, haversine, isGap, routeMeters } from '../gpsFilter';
 import { formatDuration, formatPace } from '../activityPresentation';
 import Icon from '../components/Icon';
 import Modal from '../components/Modal';
@@ -24,6 +24,20 @@ function pathMeters(coords) {
   return meters;
 }
 
+// Seconds of the activity spent paused between two moments (ms).
+function pausedBetween(pauses, from, to) {
+  return pauses.reduce((sum, [start, end]) =>
+    sum + Math.max(0, Math.min(end ?? to, to) - Math.max(start, from)), 0) / 1000;
+}
+
+// Server rules drive the filter, so the phone and server judge a route the same way.
+function gpsOptions(rules, activityType) {
+  return {
+    running: activityType === 1, maxAccuracy: rules?.maxAccuracyMeters, maxJumpSpeed: rules?.maxJumpSpeedMps,
+    gapSeconds: rules?.routeGapSeconds, gapMeters: rules?.routeGapMeters,
+  };
+}
+
 export default function Record() {
   const { user } = useAuth();
   const { effective } = useTheme();
@@ -36,7 +50,10 @@ export default function Record() {
   const [drawPoints, setDrawPoints] = useState([]);
   const [livePoints, setLivePoints] = useState([]);
   const [result, setResult] = useState(null);
-  const [acceptedCoords, setAcceptedCoords] = useState(null);
+  const [accepted, setAccepted] = useState(null);
+  const [head, setHead] = useState(null);
+  const [paused, setPaused] = useState(false);
+  const [following, setFollowing] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [mapErr, setMapErr] = useState('');
@@ -61,7 +78,10 @@ export default function Record() {
   const trackerRef = useRef(null);
   const startRef = useRef(0);
   const modeRef = useRef(mode);
-  const routeRef = useRef([]);
+  const routeRef = useRef({ coords: [], breaks: [] });
+  const headRef = useRef(null);
+  const followingRef = useRef(true);
+  const savedCountRef = useRef(0);
   const pendingRef = useRef(null);
   const savingRef = useRef(false);
   const mountedRef = useRef(true);
@@ -73,19 +93,25 @@ export default function Record() {
   modeRef.current = mode;
 
   const liveCoords = useMemo(() => livePoints.map((p) => [p.lng, p.lat]), [livePoints]);
-  const liveMeters = useMemo(() => pathMeters(liveCoords), [liveCoords]);
+  const filterOptions = useMemo(() => gpsOptions(rules, activityType), [rules, activityType]);
+  const liveBreaks = useMemo(() => findBreaks(livePoints, filterOptions), [livePoints, filterOptions]);
+  const liveMeters = useMemo(() => routeMeters(livePoints, liveBreaks), [livePoints, liveBreaks]);
   const drawMeters = useMemo(() => drawPoints.length > 1
     ? pathMeters([...drawPoints, drawPoints[0]]) : 0, [drawPoints]);
   const drawn = mode === 'draw' || (mode === 'review' && draftRef.current?.source === 'draw');
   const meters = drawn ? drawMeters : liveMeters;
-  routeRef.current = acceptedCoords || (drawn ? drawPoints : liveCoords);
+  // While recording, the line runs all the way to the position dot.
+  const last = livePoints[livePoints.length - 1];
+  const tail = mode === 'live' && head && last && !isGap(last, head, filterOptions) ? [[head.lng, head.lat]] : [];
+  routeRef.current = accepted || (drawn ? { coords: drawPoints, breaks: [] }
+    : { coords: [...liveCoords, ...tail], breaks: liveBreaks });
   const active = mode === 'live' || mode === 'draw';
   const unsaved = active || mode === 'review';
   const canFinish = (mode === 'review' && (drawn ? drawPoints.length >= 3 : livePoints.length >= 2)) ||
     (mode === 'live' && livePoints.length >= 2) || (mode === 'draw' && drawPoints.length >= 3);
   const minimum = rules?.minClaimDistanceMeters;
   const progress = minimum > 0 ? Math.min(100, meters / minimum * 100) : 0;
-  const staleGps = mode === 'live' && (!gps.lastFix || clock - gps.lastFix > 15000);
+  const staleGps = mode === 'live' && !paused && (!gps.lastFix || clock - gps.lastFix > 15000);
 
   const vehicleWarn = useMemo(() => {
     if (!rules || livePoints.length < 3) return false;
@@ -141,7 +167,7 @@ export default function Record() {
   // Phones pause GPS when the screen locks, so keep it on while recording. The
   // browser drops the lock in the background; it is requested again on return.
   useEffect(() => {
-    if (mode !== 'live' || hidden || !navigator.wakeLock) return;
+    if (mode !== 'live' || paused || hidden || !navigator.wakeLock) return;
     let ended = false;
     let lock = null;
     navigator.wakeLock.request('screen').then((value) => {
@@ -149,7 +175,7 @@ export default function Record() {
       else lock = value;
     }).catch((error) => console.warn('The screen may lock while recording.', error.name));
     return () => { ended = true; lock?.release(); };
-  }, [mode, hidden]);
+  }, [mode, paused, hidden]);
 
   useEffect(() => {
     if (!unsaved) return;
@@ -179,7 +205,7 @@ export default function Record() {
     if (mode !== 'live') return;
     const timer = setInterval(() => {
       setClock(Date.now());
-      setElapsed((Date.now() - startRef.current) / 1000);
+      setElapsed(activeSeconds());
     }, 1000);
     return () => clearInterval(timer);
   }, [mode]);
@@ -207,12 +233,13 @@ export default function Record() {
       addTerritoryLayers(map);
       attachTerritoryPopup(map, maplibregl.Popup);
       addRouteLayers(map);
-      setRouteData(map, routeRef.current, {
-        closeLoop: modeRef.current === 'draw', showVertices: modeRef.current === 'draw',
+      const { coords, breaks } = routeRef.current;
+      setRouteData(map, coords, {
+        closeLoop: modeRef.current === 'draw', showVertices: modeRef.current === 'draw', breaks,
       });
-      if (routeRef.current.length) {
+      if (coords.length) {
         const bounds = new maplibregl.LngLatBounds();
-        routeRef.current.forEach(point => bounds.extend(point));
+        coords.forEach(point => bounds.extend(point));
         map.fitBounds(bounds, { padding: 50, maxZoom: 17, duration: 0 });
       }
       loadTerritories();
@@ -223,6 +250,10 @@ export default function Record() {
       }, (error) => {
         if (!removed && modeRef.current === 'idle') setMapErr(`Location preview unavailable: ${error.message}. Start recording to request GPS again.`);
       }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 });
+    });
+    // Moving the map by hand stops it following until the person asks to be centred again.
+    map.on('dragstart', (event) => {
+      if (event.originalEvent && modeRef.current === 'live') follow(false);
     });
     map.on('click', (event) => {
       if (modeRef.current === 'draw' && !operationRef.current && !savingRef.current) {
@@ -251,8 +282,9 @@ export default function Record() {
   }, [effective, step]);
 
   useEffect(() => {
-    setRouteData(mapRef.current, routeRef.current, { closeLoop: mode === 'draw', showVertices: mode === 'draw' });
-  }, [liveCoords, drawPoints, mode, acceptedCoords]);
+    const { coords, breaks } = routeRef.current;
+    setRouteData(mapRef.current, coords, { closeLoop: mode === 'draw', showVertices: mode === 'draw', breaks });
+  }, [liveCoords, liveBreaks, head, drawPoints, mode, accepted]);
 
   async function loadTerritories() {
     const map = mapRef.current;
@@ -280,7 +312,9 @@ export default function Record() {
   function persistDraft(update = {}) {
     const draft = { ...draftRef.current, ...update, updatedAt: Date.now() };
     draftRef.current = draft;
-    const write = writeQueueRef.current.then(() => saveRecording(draft), () => saveRecording(draft));
+    // Store only readings not stored yet; after a failed write, the next one includes them.
+    const save = async () => { savedCountRef.current = await saveRecording(draft, savedCountRef.current); };
+    const write = writeQueueRef.current.then(save, save);
     writeQueueRef.current = write;
     write.then(() => {
       if (mountedRef.current) { setStoredAt(draft.updatedAt); setStorageError(''); }
@@ -323,10 +357,11 @@ export default function Record() {
       reset();
       startRef.current = Date.now();
       draftRef.current = {
-        version: 1, userId: user.userId, clientActivityId: crypto.randomUUID(),
+        version: 2, userId: user.userId, clientActivityId: crypto.randomUUID(),
         activityType, source, startedAt: startRef.current, updatedAt: startRef.current,
-        elapsedSeconds: 0, livePoints: [], drawPoints: [], pending: null,
+        elapsedSeconds: 0, livePoints: [], readings: [], pauses: [], drawPoints: [], pending: null,
       };
+      savedCountRef.current = 0;
       await persistDraft();
       return mountedRef.current;
     } catch (error) {
@@ -350,6 +385,15 @@ export default function Record() {
       if (!draft) {
         setRecovery(null); unlockRecording();
         return;
+      }
+      savedCountRef.current = draft.readings?.length ?? 0;
+      if (draft.version === 1) {
+        // Saved by an older app version: its points are already smoothed, so keep them as they are.
+        draft.livePoints = draft.livePoints.map(point => ({ ...point, t: Date.parse(point.ts) }));
+        Object.assign(draft, {
+          version: 2, smoothed: true, pauses: [],
+          readings: draft.livePoints.map(point => ({ raw: point, point })),
+        });
       }
       draftRef.current = draft;
       pendingRef.current = draft.pending;
@@ -378,7 +422,8 @@ export default function Record() {
     stopWatch();
     pendingRef.current = null;
     setMode('idle'); setResult(null); setErr(''); setSkipped(0);
-    setAcceptedCoords(null);
+    setAccepted(null); setHead(null); headRef.current = null;
+    setPaused(false); follow(true);
     setDrawPoints([]); setLivePoints([]); setElapsed(0);
     setGps({ state: 'idle', accuracy: null, lastFix: 0 });
     setRecovered(false); setStoredAt(0);
@@ -398,8 +443,36 @@ export default function Record() {
     setMode('live');
     modeRef.current = 'live';
     setClock(Date.now());
+    trackerRef.current = createGpsTracker(filterOptions);
+    startWatch();
+  }
+
+  function activeSeconds(now = Date.now()) {
+    return Math.max(0, (now - startRef.current) / 1000 -
+      pausedBetween(draftRef.current?.pauses || [], startRef.current, now));
+  }
+
+  function follow(value) {
+    followingRef.current = value;
+    setFollowing(value);
+    if (value && headRef.current) mapRef.current?.easeTo({ center: [headRef.current.lng, headRef.current.lat], duration: 300 });
+  }
+
+  function pause() {
+    stopWatch();
+    setPaused(true);
+    persistDraft({ pauses: [...draftRef.current.pauses, [Date.now(), null]], elapsedSeconds: activeSeconds() });
+  }
+
+  function resume() {
+    persistDraft({ pauses: draftRef.current.pauses.map(([from, to]) => [from, to ?? Date.now()]) });
+    setPaused(false);
+    setClock(Date.now());
+    startWatch();
+  }
+
+  function startWatch() {
     setGps({ state: 'acquiring', accuracy: null, lastFix: 0 });
-    trackerRef.current = createGpsTracker(rules ? { maxAccuracy: rules.maxAccuracyMeters } : {});
     watchRef.current = navigator.geolocation.watchPosition((pos) => {
       if (!mountedRef.current || modeRef.current !== 'live' || savingRef.current || operationRef.current) return;
       const { latitude: lat, longitude: lng, accuracy, speed } = pos.coords;
@@ -408,19 +481,29 @@ export default function Record() {
         return;
       }
       const timestamp = pos.timestamp || Date.now();
-      const out = trackerRef.current.push({ lat, lng, accuracy, speed: speed ?? 0 }, timestamp);
-      setGps({ state: !out.accepted && out.reason !== 'jitter' ? 'weak' : 'ready',
+      const measured = Number.isFinite(speed) && speed >= 0 ? speed : null; // null: phone did not say
+      const raw = { t: timestamp, lat, lng, accuracy, speed: measured };
+      const out = trackerRef.current.push(raw, timestamp);
+      setGps({ state: out.reason === 'locking' ? 'locking' : out.position ? 'ready' : 'weak',
         accuracy, lastFix: Date.now() });
-      if (out.accepted) {
-        const points = [...draftRef.current.livePoints, {
-          ...out.point, speed: Number.isFinite(speed) && speed >= 0 ? speed : 0,
-          ts: new Date(timestamp).toISOString(),
-        }];
-        setLivePoints(points);
-        persistDraft({ livePoints: points, elapsedSeconds: (Date.now() - startRef.current) / 1000 });
+      const point = out.accepted
+        ? { ...out.point, speed: measured ?? 0, t: timestamp, ts: new Date(timestamp).toISOString() } : null;
+      const draft = draftRef.current;
+      draft.readings.push({ raw, point });
+      if (point) {
+        draft.livePoints = [...draft.livePoints, point];
+        setLivePoints(draft.livePoints);
         setErr('');
-      } else if (out.reason !== 'jitter') setSkipped((count) => count + 1);
-      mapRef.current?.easeTo({ center: [lng, lat], duration: 300 });
+      } else if (!out.position && out.reason !== 'locking') setSkipped((count) => count + 1);
+      persistDraft({ elapsedSeconds: activeSeconds() });
+      if (!out.position) return;
+      headRef.current = { ...out.position, t: timestamp };
+      setHead(headRef.current);
+      const map = mapRef.current;
+      // Follow the smoothed dot, but never fight a pinch-zoom.
+      if (map && followingRef.current && !map.isZooming()) {
+        map.easeTo({ center: [out.position.lng, out.position.lat], duration: 300 });
+      }
     }, (error) => {
       if (!mountedRef.current) return;
       setGps({ state: 'error', accuracy: null, lastFix: 0 });
@@ -437,10 +520,21 @@ export default function Record() {
         recordedAt: new Date(start + index * 30000).toISOString(), isMock: true,
       }));
     }
-    return livePoints.map((point) => ({
-      lat: point.lat, lng: point.lng, accuracy: point.accuracy, speed: point.speed,
-      recordedAt: point.ts, isMock: false,
+    // Clean the whole recording again now that it is complete; keep the live route if that fails.
+    const cleaned = draftRef.current.smoothed ? []
+      : cleanRoute(draftRef.current.readings.map((entry) => entry.raw), filterOptions);
+    return (cleaned.length >= 2 ? cleaned : livePoints).map((point) => ({
+      lat: point.lat, lng: point.lng, accuracy: point.accuracy, speed: point.speed ?? 0,
+      recordedAt: new Date(point.t).toISOString(), isMock: false,
     }));
+  }
+
+  // Original readings as compact rows (see UploadPointsRequest on the server).
+  function rawTrack() {
+    const { readings, smoothed } = draftRef.current;
+    if (smoothed || !readings.length || readings.length > 60000) return undefined;
+    return readings.map(({ raw }) => [raw.t, +raw.lat.toFixed(7), +raw.lng.toFixed(7), +raw.accuracy.toFixed(1),
+      raw.speed == null ? null : +raw.speed.toFixed(2)]);
   }
 
   async function finish() {
@@ -452,6 +546,7 @@ export default function Record() {
       pendingRef.current = { points: payload(), activityType, source: draftRef.current.source, id: null, uploaded: false };
     }
     setMode('review');
+    setPaused(false);
     modeRef.current = 'review';
     const pending = pendingRef.current;
     try {
@@ -465,14 +560,16 @@ export default function Record() {
       }
       if (!mountedRef.current) return;
       if (!pending.uploaded) {
-        await api.replacePoints(pending.id, pending.points);
+        await api.replacePoints(pending.id, pending.points, rawTrack());
         if (!mountedRef.current) return;
         pending.uploaded = true;
         await persistDraft({ pending: { ...pending } });
       }
       if (!mountedRef.current) return;
+      const from = Date.parse(pending.points[0].recordedAt);
+      const to = Date.parse(pending.points[pending.points.length - 1].recordedAt);
       const saved = await api.completeActivity(
-        pending.id, new Date(pending.points[pending.points.length - 1].recordedAt));
+        pending.id, new Date(to), Math.round(pausedBetween(draftRef.current.pauses, from, to)));
       await deleteRecording(user.userId, draftRef.current.clientActivityId);
       draftRef.current = null;
       unlockRecording();
@@ -480,8 +577,8 @@ export default function Record() {
       pendingRef.current = null;
       setResult(saved); setMode('idle'); modeRef.current = 'idle';
       const coords = saved.route || [];
-      setAcceptedCoords(coords);
-      setRouteData(mapRef.current, coords);
+      setAccepted({ coords, breaks: saved.routeBreaks || [] });
+      setRouteData(mapRef.current, coords, { breaks: saved.routeBreaks || [] });
       if (coords.length && mapRef.current) {
         const bounds = new maplibregl.LngLatBounds();
         coords.forEach((point) => bounds.extend(point));
@@ -528,9 +625,10 @@ export default function Record() {
     }
   }
 
-  const gpsLabel = mode === 'review' ? 'Recording stopped' : hidden ? 'Browser in background'
+  const gpsLabel = mode === 'review' ? 'Recording stopped' : paused ? 'Paused' : hidden ? 'Browser in background'
     : gps.state === 'error' ? 'GPS unavailable'
     : staleGps ? (gps.lastFix ? 'Waiting for GPS updates' : 'Finding your location')
+    : gps.state === 'locking' ? 'Getting a steady GPS signal'
     : gps.state === 'weak' ? 'Weak GPS signal' : 'GPS connected';
 
   const discardDialog = discardTarget && <Modal title="Discard this activity?" onClose={() => { if (!busy) setDiscardTarget(null); }}>
@@ -604,6 +702,7 @@ export default function Record() {
       {(mode === 'live' || mode === 'review') && <div className={`gps-status ${gps.state === 'error' || gps.state === 'weak' || staleGps ? 'gps-waiting' : ''}`}>
         <Icon name="location" size={18} /><div><strong>{gpsLabel}</strong>
           <span>{mode === 'review' ? 'Your route is ready to save.'
+            : paused ? 'Time and distance are on hold. Resume when you start moving again.'
             : gps.accuracy != null ? `Reported accuracy: about ${Math.ceil(gps.accuracy)} m` : 'Waiting for a reliable location fix.'}
             {skipped > 0 && ` ${skipped} unreliable readings filtered.`}</span></div>
       </div>}
@@ -621,6 +720,8 @@ export default function Record() {
         <div className="map-toolbar">
           <span className="inline-label"><Icon name="map" size={16} />{mode === 'draw' ? 'Tap the map to draw' : 'Your route'}</span>
           <span className="grow" />
+          {mode === 'live' && !following && <button className="ghost" onClick={() => follow(true)}>
+            <Icon name="location" size={16} /> Re-centre</button>}
           <button className="ghost icon-button" onClick={loadTerritories} aria-label="Refresh nearby territory"><Icon name="refresh" size={18} /></button>
         </div>
         <div ref={containerRef} className="map-embed record-map" />
@@ -652,6 +753,8 @@ export default function Record() {
       </>}
       {unsaved && <div className="record-actions">
         {mode === 'draw' && <button className="secondary" onClick={() => updateDrawPoints(drawPoints.slice(0, -1))} disabled={busy || !drawPoints.length}>Undo point</button>}
+        {mode === 'live' && <button className="secondary pause-recording" onClick={paused ? resume : pause} disabled={busy}>
+          <Icon name={paused ? 'play' : 'pause'} />{paused ? 'Resume' : 'Pause'}</button>}
         <button className="finish-recording" onClick={finish} disabled={!canFinish || busy}>
           <Icon name={mode === 'review' ? 'refresh' : 'stop'} />
           {busy ? 'Saving activity...' : mode === 'review' ? recovered && !pendingRef.current ? 'Save recovered activity' : 'Retry save' : 'Stop & save'}

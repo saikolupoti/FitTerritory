@@ -51,6 +51,9 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                     b.Property<string>("RejectReason")
                         .HasColumnType("text");
 
+                    b.PrimitiveCollection<int[]>("RouteBreaks")
+                        .HasColumnType("integer[]");
+
                     b.Property<LineString>("RouteLine")
                         .HasColumnType("geometry(LineString,4326)");
 
@@ -110,6 +113,20 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                     b.HasIndex("ActivityId");
 
                     b.ToTable("ActivityPoints");
+                });
+
+            modelBuilder.Entity("FitTerritory.Domain.Entities.ActivityRawTrack", b =>
+                {
+                    b.Property<Guid>("ActivityId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReadingsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.HasKey("ActivityId");
+
+                    b.ToTable("ActivityRawTracks");
                 });
 
             modelBuilder.Entity("FitTerritory.Domain.Entities.Capture", b =>
@@ -312,6 +329,17 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                     b.HasOne("FitTerritory.Domain.Entities.Activity", "Activity")
                         .WithMany("Points")
                         .HasForeignKey("ActivityId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Activity");
+                });
+
+            modelBuilder.Entity("FitTerritory.Domain.Entities.ActivityRawTrack", b =>
+                {
+                    b.HasOne("FitTerritory.Domain.Entities.Activity", "Activity")
+                        .WithOne()
+                        .HasForeignKey("FitTerritory.Domain.Entities.ActivityRawTrack", "ActivityId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { basemapStyle, applyBasemap, OSM_STYLE, territoriesToGeoJSON } from './mapConfig.js';
+import { basemapStyle, applyBasemap, OSM_STYLE, territoriesToGeoJSON, lineToGeoJSON, routeHeading } from './mapConfig.js';
 
 // Validate against the style specification already installed with MapLibre.
 const require = createRequire(import.meta.url);
@@ -71,6 +71,21 @@ test('incomplete map loading cannot leave a partially updated theme', (t) => {
   assert.match(warning.mock.calls[0].arguments[0], /not ready/);
   applyBasemap(null);
   assert.equal(warning.mock.calls.length, 1);
+});
+
+test('a route is drawn as separate lines around a GPS gap', () => {
+  const coords = [[0, 0], [1, 0], [5, 0], [6, 0]];
+  const lines = (breaks) => lineToGeoJSON(coords, breaks).features.map((f) => f.geometry.coordinates);
+  assert.deepEqual(lines([2]), [[[0, 0], [1, 0]], [[5, 0], [6, 0]]]);
+  assert.deepEqual(lines(undefined), [coords]);
+  assert.deepEqual(lineToGeoJSON([]).features, []);
+});
+
+test('the heading arrow follows the last few metres', () => {
+  assert.equal(Math.round(routeHeading([[78, 17], [78, 17.001]])), 0);
+  assert.equal(Math.round(routeHeading([[78, 17], [78, 17.001], [78.001, 17.001]])), 90);
+  assert.equal(routeHeading([[78, 17]]), null);
+  assert.equal(routeHeading([]), null);
 });
 
 test('ground captured out of the middle of a base is drawn as a hole', () => {

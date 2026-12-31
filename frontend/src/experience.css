@@ -48,6 +48,7 @@
 .recording-footnote { margin: 0; font-size: 12px; text-align: center; color: var(--muted); line-height: 1.6; }
 .record-actions { position: sticky; bottom: 0; z-index: 4; background: var(--bg); padding: 12px 0 max(4px, env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--line); }
 .record-actions .finish-recording { flex: 1; min-width: 170px; }
+.record-actions .pause-recording { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 54px; border-radius: 16px; }
 .record-actions .discard-button { width: 100%; }
 .record-actions .recording-footnote { width: 100%; }
 .developer-tools { border-top: 1px solid var(--line); padding: 14px 0; color: var(--muted); font-size: 12px; }

@@ -20,6 +20,9 @@ public class Activity
     // The recorded GPS path as a geometry (SRID 4326 / WGS84).
     public LineString? RouteLine { get; set; }
 
+    // Indexes in RouteLine where a new stretch begins after a GPS gap; null when none.
+    public int[]? RouteBreaks { get; set; }
+
     public bool IsClosedRoute { get; set; }
     public string? RejectReason { get; set; }
     public string? CompletionReceiptJson { get; set; }

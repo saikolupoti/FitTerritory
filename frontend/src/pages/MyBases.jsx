@@ -133,7 +133,7 @@ export default function MyBases() {
         {walks?.length > 0 && <p className="muted" style={{ fontSize: 12, margin: 0 }}>Your latest {walks.length} completed activities</p>}
         <div className="walk-grid">
           {walks?.map((walk) => <button key={walk.id} className="panel walk-row history-row" onClick={() => setDetail(walk)}>
-            <div className="walk-thumb"><RouteThumb coords={walk.route} size={80} height={80} stroke={3} /></div>
+            <div className="walk-thumb"><RouteThumb coords={walk.route} breaks={walk.routeBreaks} size={80} height={80} stroke={3} /></div>
             <div className="grow stack" style={{ gap: 8 }}>
               <div className="activity-history-head">
                 <strong><Icon name={walk.activityType === 1 ? 'run' : 'walk'} size={16} />{walk.activityType === 1 ? 'Run' : 'Walk'}</strong>
@@ -154,7 +154,7 @@ export default function MyBases() {
         <div className="history-detail-heading"><Icon name={detail.activityType === 1 ? 'run' : 'walk'} />
           <h3>{detail.activityType === 1 ? 'Run' : 'Walk'} saved</h3>
         </div>
-        <div className="result-route"><RouteThumb coords={detail.route} size={360} height={220} /></div>
+        <div className="result-route"><RouteThumb coords={detail.route} breaks={detail.routeBreaks} size={360} height={220} /></div>
         <dl className="result-metrics">
           <div><dt>Accepted distance</dt><dd>{(detail.distanceMeters / 1000).toFixed(2)} <small>km</small></dd></div>
           <div><dt>Activity time</dt><dd>{formatDuration(detail.durationSeconds)}</dd></div>

@@ -69,10 +69,10 @@ export const api = {
     request('/activities/start', { method: 'POST', body: { activityType, clientActivityId } }),
   uploadPoints: (activityId, points) =>
     request(`/activities/${activityId}/points`, { method: 'POST', body: { points } }),
-  replacePoints: (activityId, points) =>
-    request(`/activities/${activityId}/points`, { method: 'PUT', body: { points } }),
-  completeActivity: (activityId, recordedAt) =>
-    request(`/activities/${activityId}/complete?utcOffsetMinutes=${utcOffsetMinutes(recordedAt)}`, { method: 'POST' }),
+  replacePoints: (activityId, points, rawTrack) =>
+    request(`/activities/${activityId}/points`, { method: 'PUT', body: { points, rawTrack } }),
+  completeActivity: (activityId, recordedAt, pausedSeconds = 0) =>
+    request(`/activities/${activityId}/complete?utcOffsetMinutes=${utcOffsetMinutes(recordedAt)}&pausedSeconds=${pausedSeconds}`, { method: 'POST' }),
   myActivities: (limit = 50) => request(`/activities/mine?limit=${limit}`),
 
   // ---- Territories ----

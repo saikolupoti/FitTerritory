@@ -12,4 +12,6 @@ public record ActivityHistoryItem(
     DateTime StartTime,
     DateTime? EndTime,
     // Walked path as [lng, lat] pairs (SRID 4326); empty when no route was stored.
-    IReadOnlyList<double[]> Route);
+    IReadOnlyList<double[]> Route,
+    // Indexes in Route where a new stretch begins after a GPS gap.
+    IReadOnlyList<int>? RouteBreaks = null);

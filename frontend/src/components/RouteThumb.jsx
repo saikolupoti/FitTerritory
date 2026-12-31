@@ -1,9 +1,11 @@
+import { splitAtBreaks } from '../gpsFilter.js';
+
 // Lightweight SVG thumbnail of a walked route — no map tiles, no cost.
 // Normalises [lng,lat] coords into the SVG box (with a margin) and draws the
-// path with a soft casing under a blue line, plus start/end
+// path with a soft casing under an orange line, plus start/end
 // dots. Used on the finish card and in walk history.
 
-export default function RouteThumb({ coords = [], size = 180, height, stroke = 4, closeLoop = false }) {
+export default function RouteThumb({ coords = [], size = 180, height, stroke = 4, closeLoop = false, breaks = [] }) {
   const h = height || size;
   const pad = stroke + 6;
 
@@ -40,7 +42,8 @@ export default function RouteThumb({ coords = [], size = 180, height, stroke = 4
 
   const pts = coords.map(project);
   if (closeLoop) pts.push(pts[0]);
-  const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
+  const d = splitAtBreaks(pts, breaks).map((part) => part
+    .map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ')).join(' ');
   const start = pts[0];
   const end = pts[pts.length - 1];
 

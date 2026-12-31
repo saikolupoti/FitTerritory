@@ -33,7 +33,10 @@ public class ActivitiesController : ControllerBase
         _settings.AllowMockActivities,
         _settings.MaxAccuracyMeters,
         _settings.VehicleSpeedMps,
-        _settings.SpeedWindowSeconds
+        _settings.SpeedWindowSeconds,
+        _settings.MaxJumpSpeedMps,
+        _settings.RouteGapSeconds,
+        _settings.RouteGapMeters
     });
 
     [HttpGet("summary")]
@@ -64,8 +67,9 @@ public class ActivitiesController : ControllerBase
     }
 
     [HttpPost("{id:guid}/complete")]
-    public async Task<IActionResult> Complete(Guid id, [FromQuery] int utcOffsetMinutes = 0)
-        => Ok(await _activities.CompleteAsync(User.GetUserId(), id, utcOffsetMinutes));
+    public async Task<IActionResult> Complete(
+        Guid id, [FromQuery] int utcOffsetMinutes = 0, [FromQuery] int pausedSeconds = 0)
+        => Ok(await _activities.CompleteAsync(User.GetUserId(), id, utcOffsetMinutes, pausedSeconds));
 
     [HttpGet("mine")]
     public async Task<IActionResult> Mine([FromQuery] int limit = 50)

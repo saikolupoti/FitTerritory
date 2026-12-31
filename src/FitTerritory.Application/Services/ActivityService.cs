@@ -117,12 +117,33 @@ public class ActivityService : IActivityService
             });
         }
 
+        if (replace) await StoreRawTrackAsync(activity.Id, request.RawTrack);
+
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
     }
 
+    // Original readings are a bonus for later improvements, so a missing or unusable
+    // set never stops the activity itself from being saved.
+    private async Task StoreRawTrackAsync(Guid activityId, List<double?[]>? readings)
+    {
+        bool usable = readings is { Count: > 0 } && readings.Count <= _cfg.MaxRawReadings &&
+            readings.All(r => r is { Length: 5 } && r[0] > 0 &&
+                r[1] is >= -90 and <= 90 && r[2] is >= -180 and <= 180 && r[3] >= 0);
+
+        var stored = await _db.ActivityRawTracks.FindAsync(activityId);
+        if (!usable)
+        {
+            if (stored != null) _db.ActivityRawTracks.Remove(stored);
+            return;
+        }
+        if (stored == null)
+            _db.ActivityRawTracks.Add(stored = new ActivityRawTrack { ActivityId = activityId });
+        stored.ReadingsJson = JsonSerializer.Serialize(readings);
+    }
+
     public async Task<CompleteActivityResponse> CompleteAsync(
-        Guid userId, Guid activityId, int utcOffsetMinutes = 0)
+        Guid userId, Guid activityId, int utcOffsetMinutes = 0, int pausedSeconds = 0)
     {
         LocalDay.ValidateOffset(utcOffsetMinutes);
         await using var transaction = await _db.BeginTransactionAsync();
@@ -170,17 +191,27 @@ public class ActivityService : IActivityService
             activity.EndTime = points[^1].RecordedAt < now ? points[^1].RecordedAt : now;
         }
         activity.RouteLine = _geo.BuildLineString(points);
-        activity.DistanceMeters = _geo.TotalDistanceMeters(points);
+        var breaks = IsPermittedMock(points) ? Array.Empty<int>() : RouteGaps.Find(points, _cfg,
+            (a, b) => _geo.Haversine(a.Latitude, a.Longitude, b.Latitude, b.Longitude));
+        activity.RouteBreaks = breaks.Length > 0 ? breaks : null;
+        activity.DistanceMeters = _geo.TotalDistanceMeters(points, breaks);
         activity.DurationSeconds = ComputeDurationSeconds(points, activity.StartTime, activity.EndTime.Value);
+        // Time the user paused is not activity time. A false value only hurts the
+        // sender: less time means a higher average speed.
+        activity.DurationSeconds -= Math.Clamp(pausedSeconds, 0, Math.Max(0, activity.DurationSeconds - 1));
         activity.IsClosedRoute = IsClosedLoop(points, activity.DistanceMeters, activity.DurationSeconds);
 
         string? note = trimmedMeters > 0
             ? $"Part of this route looked like vehicle travel, so {trimmedMeters / 1000.0:F2} km wasn't counted — only your longest walk/run portion earns a base."
             : null;
+        if (breaks.Length > 0)
+            note = (note == null ? "" : note + " ") +
+                "GPS was paused or lost for part of this route. That part isn't drawn or counted.";
 
         // Resolved before the shared lock: a slow lookup must not block other users.
-        bool canClaim = activity.DistanceMeters >= _cfg.MinClaimDistanceMeters;
-        string? city = canClaim ? await _territories.ResolveCityAsync(points) : null;
+        bool tooManyGaps = breaks.Length > _cfg.MaxRouteGaps;
+        bool canClaim = !tooManyGaps && activity.DistanceMeters >= _cfg.MinClaimDistanceMeters;
+        string? city = canClaim ? await _territories.ResolveCityAsync(points, breaks) : null;
 
         await _db.LockTerritoryClaimsAsync();
 
@@ -190,6 +221,8 @@ public class ActivityService : IActivityService
             ? "Mock activities are disabled on this server."
             : points.Count < 2 || activity.DistanceMeters <= 0
             ? "No usable walking route was recorded. This activity earned no points or territory."
+            : tooManyGaps
+            ? "GPS was lost too many times to measure this route."
             : CheckSpeed(points, activity.DistanceMeters, activity.DurationSeconds)
                 ?? await CheckRecordingTimeAsync(activity, points, now);
         if (reject != null)
@@ -278,7 +311,8 @@ public class ActivityService : IActivityService
                 a.Status,
                 a.StartTime,
                 a.EndTime,
-                a.RouteLine
+                a.RouteLine,
+                a.RouteBreaks
             })
             .ToListAsync();
 
@@ -293,7 +327,8 @@ public class ActivityService : IActivityService
             a.EndTime,
             a.RouteLine?.Coordinates
                 .Select(c => new[] { c.X, c.Y })
-                .ToList() ?? new List<double[]>()))
+                .ToList() ?? new List<double[]>(),
+            a.RouteBreaks))
             .ToList();
     }
 
@@ -408,5 +443,6 @@ public class ActivityService : IActivityService
         bool isReplay = false) =>
         new(a.Id, a.DistanceMeters, a.DurationSeconds, a.IsClosedRoute, earned,
             a.Status.ToString(), territory, streak, a.RejectReason, note,
-            a.RouteLine?.Coordinates.Select(c => new[] { c.X, c.Y }).ToList(), isReplay);
+            a.RouteLine?.Coordinates.Select(c => new[] { c.X, c.Y }).ToList(), isReplay,
+            RouteBreaks: a.RouteBreaks);
 }

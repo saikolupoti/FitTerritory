@@ -6,7 +6,8 @@ namespace FitTerritory.Application.Interfaces;
 public interface IGeoService
 {
     LineString? BuildLineString(IReadOnlyList<ActivityPoint> points);
-    double TotalDistanceMeters(IReadOnlyList<ActivityPoint> points);
+    // Distance along the route, leaving out GPS gaps (see RouteGaps).
+    double TotalDistanceMeters(IReadOnlyList<ActivityPoint> points, IReadOnlyList<int>? breaks = null);
     double Haversine(double lat1, double lon1, double lat2, double lon2);
 
     // Convert a closed GPS loop into a valid polygon (SRID 4326), or null if it
@@ -16,7 +17,7 @@ public interface IGeoService
     // Build a territory shaped exactly like the walked path (corridor ribbon +
     // filled interior for closed loops), unioned into a single Polygon (4326).
     Polygon? BuildTrackTerritory(
-        IReadOnlyList<ActivityPoint> points, double corridorRadiusMeters);
+        IReadOnlyList<ActivityPoint> points, double corridorRadiusMeters, IReadOnlyList<int>? breaks = null);
 
     // Turn any walked path (open, out-and-back or loop) into a territory built
     // from fixed hex-grid cells, unioned into a single Polygon (SRID 4326).

@@ -7,7 +7,7 @@ public interface ITerritoryService
 {
     // City the route is in, or null. Calls an external service, so resolve it
     // before taking the shared territory lock.
-    Task<string?> ResolveCityAsync(IReadOnlyList<ActivityPoint> points);
+    Task<string?> ResolveCityAsync(IReadOnlyList<ActivityPoint> points, IReadOnlyList<int>? breaks = null);
 
     // Create, extend, share or capture territory from a completed valid route.
     // The caller must hold the shared territory lock.

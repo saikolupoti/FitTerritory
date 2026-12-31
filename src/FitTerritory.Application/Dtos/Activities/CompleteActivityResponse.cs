@@ -15,4 +15,5 @@ public record CompleteActivityResponse(
     string? Note = null,
     IReadOnlyList<double[]>? Route = null,
     bool IsReplay = false,
-    bool HasOriginalReceipt = true);
+    bool HasOriginalReceipt = true,
+    IReadOnlyList<int>? RouteBreaks = null);

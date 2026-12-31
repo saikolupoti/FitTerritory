@@ -38,8 +38,17 @@ public class ActivitySettings
     public double MaxAccuracyMeters { get; set; } = 40;
     public double MaxJumpSpeedMps { get; set; } = 12;
 
+    // GPS silence longer than this many seconds AND metres is a gap in the route: the
+    // path between is unknown, so it is not drawn as a straight line or counted.
+    public double RouteGapSeconds { get; set; } = 30;
+    public double RouteGapMeters { get; set; } = 50;
+    public int MaxRouteGaps { get; set; } = 200;
+
     // Upper bound on stored points per activity (a marathon needs ~15,000).
     public int MaxPointsPerActivity { get; set; } = 50_000;
+
+    // Original phone readings kept per activity; larger recordings save without them.
+    public int MaxRawReadings { get; set; } = 60_000;
 
     // Oldest recording that can still be saved, e.g. a recovered local draft.
     public int MaxActivityAgeDays { get; set; } = 30;

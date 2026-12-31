@@ -49,6 +49,13 @@ public class ApiFactory : WebApplicationFactory<Program>
             Task.FromResult<string?>("Testville");
     }
 
+    public async Task<bool> HasRawTrackAsync(Guid activityId)
+    {
+        using var scope = Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<IAppDbContext>()
+            .ActivityRawTracks.FindAsync(activityId) != null;
+    }
+
     public async Task<Player> JoinAsync(string? city = null)
     {
         var client = CreateClient();
@@ -68,20 +75,20 @@ public sealed record Player(HttpClient Http, string Name, Guid Id)
     public async Task<JsonElement> GetAsync(string path) =>
         await Http.GetFromJsonAsync<JsonElement>(path);
 
-    public async Task<Guid> UploadAsync(IEnumerable<object> points)
+    public async Task<Guid> UploadAsync(IEnumerable<object> points, object? rawTrack = null)
     {
         var start = await Http.PostAsJsonAsync("/api/activities/start",
             new { activityType = 0, clientActivityId = Guid.NewGuid() });
         start.EnsureSuccessStatusCode();
         var id = (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("activityId").GetGuid();
-        var upload = await Http.PutAsJsonAsync($"/api/activities/{id}/points", new { points });
+        var upload = await Http.PutAsJsonAsync($"/api/activities/{id}/points", new { points, rawTrack });
         Assert.True(upload.IsSuccessStatusCode, await upload.Content.ReadAsStringAsync());
         return id;
     }
 
-    public async Task<JsonElement> CompleteAsync(Guid id, int offset = 0)
+    public async Task<JsonElement> CompleteAsync(Guid id, int offset = 0, int paused = 0)
     {
-        var done = await Http.PostAsync($"/api/activities/{id}/complete?utcOffsetMinutes={offset}", null);
+        var done = await Http.PostAsync($"/api/activities/{id}/complete?utcOffsetMinutes={offset}&pausedSeconds={paused}", null);
         Assert.True(done.IsSuccessStatusCode, await done.Content.ReadAsStringAsync());
         return await done.Content.ReadFromJsonAsync<JsonElement>();
     }

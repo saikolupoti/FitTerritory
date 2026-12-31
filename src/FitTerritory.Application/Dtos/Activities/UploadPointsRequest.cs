@@ -8,4 +8,5 @@ public record GpsPointDto(
     DateTime RecordedAt,
     bool IsMock = false);
 
-public record UploadPointsRequest(List<GpsPointDto> Points);
+// RawTrack: optional original readings, [unixMs, lat, lng, accuracy, speed or null] each.
+public record UploadPointsRequest(List<GpsPointDto> Points, List<double?[]>? RawTrack = null);

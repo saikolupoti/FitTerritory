@@ -22,11 +22,13 @@ public class GeoService : IGeoService
         return _factory.CreateLineString(coords);
     }
 
-    public double TotalDistanceMeters(IReadOnlyList<ActivityPoint> points)
+    public double TotalDistanceMeters(IReadOnlyList<ActivityPoint> points, IReadOnlyList<int>? breaks = null)
     {
         double sum = 0;
+        int next = 0; // breaks are in ascending order
         for (int i = 1; i < points.Count; i++)
         {
+            if (next < (breaks?.Count ?? 0) && breaks![next] == i) { next++; continue; } // path unknown
             sum += Haversine(
                 points[i - 1].Latitude, points[i - 1].Longitude,
                 points[i].Latitude, points[i].Longitude);
@@ -97,9 +99,10 @@ public class GeoService : IGeoService
     /// given radius so the base traces precisely where the user went; when the
     /// walk closes into a loop the enclosed interior is filled in too. Returns
     /// a single Polygon (SRID 4326), or null when there is too little data.
+    /// Ground inside a GPS gap is not claimed; the largest connected area is kept.
     /// </summary>
     public Polygon? BuildTrackTerritory(
-        IReadOnlyList<ActivityPoint> points, double corridorRadiusMeters)
+        IReadOnlyList<ActivityPoint> points, double corridorRadiusMeters, IReadOnlyList<int>? breaks = null)
     {
         if (points.Count == 0) return null;
         if (corridorRadiusMeters <= 0) corridorRadiusMeters = 15.0;
@@ -109,23 +112,23 @@ public class GeoService : IGeoService
 
         var parts = new List<Geometry>();
 
-        // 1) Corridor ribbon that follows the exact path.
-        var line = BuildLineString(points);
-        if (line != null && line.Coordinates.Length >= 2)
+        // 1) Corridor ribbon that follows the exact path, one per stretch.
+        breaks ??= Array.Empty<int>();
+        foreach (var stretch in RouteGaps.Split(points, breaks))
         {
-            var corridor = line.Buffer(radiusDeg);
+            // A single point becomes a small circle.
+            Geometry path = BuildLineString(stretch) is { } line
+                ? line
+                : _factory.CreatePoint(new Coordinate(stretch[0].Longitude, stretch[0].Latitude));
+            var corridor = path.Buffer(radiusDeg);
             if (corridor is { IsEmpty: false }) parts.Add(corridor);
         }
-        else
-        {
-            // Single point → small circular base.
-            var pt = _factory.CreatePoint(new Coordinate(points[0].Longitude, points[0].Latitude));
-            var disc = pt.Buffer(radiusDeg);
-            if (disc is { IsEmpty: false }) parts.Add(disc);
-        }
 
-        // 2) Fill the enclosed interior when the walk actually loops back.
-        if (points.Count >= 3)
+        // 2) Fill the enclosed interior when the walk actually loops back. A short
+        // GPS dropout is forgiven; a loop that was mostly not recorded is not filled.
+        bool mostlyRecorded = breaks.Count == 0 ||
+            TotalDistanceMeters(points, breaks) >= 0.9 * TotalDistanceMeters(points);
+        if (points.Count >= 3 && mostlyRecorded)
         {
             double closureGap = Haversine(
                 points[0].Latitude, points[0].Longitude,

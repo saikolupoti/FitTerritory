@@ -1,3 +1,5 @@
+import { splitAtBreaks } from './gpsFilter.js';
+
 // Shared MapLibre configuration + GeoJSON helpers used by the Map and Record screens.
 
 // OpenFreeMap serves OpenStreetMap vector data without an API key.
@@ -97,6 +99,9 @@ export function applyBasemap(map, theme = 'light') {
 // Backwards-compatible default (light) style.
 export const OSM_STYLE = basemapStyle('light');
 
+// Route colour: must stand out from the blue water, green bases and red rivals.
+export const ROUTE_COLOR = '#fc4c02';
+
 export const DEFAULT_CENTER = [78.4867, 17.385]; // Hyderabad [lng, lat]
 
 export function territoriesToGeoJSON(list, myUserId) {
@@ -117,13 +122,41 @@ export function territoriesToGeoJSON(list, myUserId) {
   };
 }
 
-export function lineToGeoJSON(coords) {
+// One line per continuous stretch, so a GPS gap is never drawn as a straight line.
+export function lineToGeoJSON(coords, breaks = []) {
   return {
     type: 'FeatureCollection',
-    features: coords.length
-      ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: coords } }]
-      : [],
+    features: splitAtBreaks(coords, breaks).filter((part) => part.length >= 2)
+      .map((part) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: part } })),
   };
+}
+
+// Compass direction (0 = north) of the last few metres, or null when unknown.
+export function routeHeading(coords) {
+  const head = coords[coords.length - 1];
+  if (!head) return null;
+  const perLng = 111195 * Math.cos(head[1] * Math.PI / 180);
+  for (let i = coords.length - 2; i >= 0; i--) {
+    const east = (head[0] - coords[i][0]) * perLng, north = (head[1] - coords[i][1]) * 111195;
+    if (Math.hypot(east, north) >= 10) return (Math.atan2(east, north) * 180 / Math.PI + 360) % 360;
+  }
+  return null;
+}
+
+// A small white arrowhead pointing right, drawn once and rotated by the map.
+function arrowImage(size) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = size * 0.16;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(size * 0.35, size * 0.2);
+  ctx.lineTo(size * 0.68, size * 0.5);
+  ctx.lineTo(size * 0.35, size * 0.8);
+  ctx.stroke();
+  return ctx.getImageData(0, 0, size, size);
 }
 
 // Adds the territory fill/line layers to a loaded map (green = mine, red = rivals).
@@ -175,9 +208,9 @@ export function attachTerritoryPopup(map, PopupCtor) {
 }
 
 // Adds the route layers used while recording/drawing:
-//  - a white casing under a blue track line
+//  - a white casing under an orange track line, with arrows showing direction
 //  - vertex dots (draw mode)
-//  - a green start dot + blue current/head dot
+//  - a green start dot + orange current/head dot with a heading arrow
 export function addRouteLayers(map) {
   map.addSource('route', { type: 'geojson', data: lineToGeoJSON([]) });
   map.addLayer({
@@ -188,23 +221,38 @@ export function addRouteLayers(map) {
   map.addLayer({
     id: 'route-line', type: 'line', source: 'route',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#356AA0', 'line-width': 5 },
+    paint: { 'line-color': ROUTE_COLOR, 'line-width': 6 },
+  });
+  if (!map.hasImage('route-arrow')) map.addImage('route-arrow', arrowImage(32), { pixelRatio: 2 });
+  map.addLayer({
+    id: 'route-arrows', type: 'symbol', source: 'route', minzoom: 14,
+    layout: {
+      'symbol-placement': 'line', 'symbol-spacing': 70, 'icon-image': 'route-arrow', 'icon-size': 0.6,
+      'icon-allow-overlap': true, 'icon-ignore-placement': true,
+    },
   });
 
   map.addSource('route-pts', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({
     id: 'route-dots', type: 'circle', source: 'route-pts',
-    paint: { 'circle-radius': 4, 'circle-color': '#356AA0', 'circle-stroke-width': 1.5, 'circle-stroke-color': '#fff' },
+    paint: { 'circle-radius': 4, 'circle-color': ROUTE_COLOR, 'circle-stroke-width': 1.5, 'circle-stroke-color': '#fff' },
   });
 
   map.addSource('route-ends', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({
     id: 'route-ends-layer', type: 'circle', source: 'route-ends',
     paint: {
-      'circle-radius': 7,
-      'circle-color': ['match', ['get', 'kind'], 'start', '#16a34a', /* head */ '#356AA0'],
+      'circle-radius': ['match', ['get', 'kind'], 'start', 7, 9],
+      'circle-color': ['match', ['get', 'kind'], 'start', '#16a34a', /* head */ ROUTE_COLOR],
       'circle-stroke-width': 2.5,
       'circle-stroke-color': '#fff',
+    },
+  });
+  map.addLayer({
+    id: 'route-heading', type: 'symbol', source: 'route-ends', filter: ['has', 'bearing'],
+    layout: {
+      'icon-image': 'route-arrow', 'icon-size': 0.8, 'icon-rotate': ['-', ['get', 'bearing'], 90],
+      'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
     },
   });
 }
@@ -212,10 +260,11 @@ export function addRouteLayers(map) {
 // Updates every route layer from a coordinate array of [lng, lat].
 //  closeLoop    — connect last point back to the first (draw mode preview)
 //  showVertices — render a dot at every point (draw mode)
-export function setRouteData(map, coords, { closeLoop = false, showVertices = false } = {}) {
+//  breaks       — indexes where a new stretch begins after a GPS gap
+export function setRouteData(map, coords, { closeLoop = false, showVertices = false, breaks = [] } = {}) {
   if (!map || !map.getSource('route')) return;
   const line = closeLoop && coords.length >= 3 ? [...coords, coords[0]] : coords;
-  map.getSource('route').setData(lineToGeoJSON(line));
+  map.getSource('route').setData(lineToGeoJSON(line, breaks));
 
   map.getSource('route-pts').setData({
     type: 'FeatureCollection',
@@ -229,7 +278,9 @@ export function setRouteData(map, coords, { closeLoop = false, showVertices = fa
     ends.push({ type: 'Feature', properties: { kind: 'start' }, geometry: { type: 'Point', coordinates: coords[0] } });
   }
   if (coords.length >= 2) {
-    ends.push({ type: 'Feature', properties: { kind: 'head' }, geometry: { type: 'Point', coordinates: coords[coords.length - 1] } });
+    const last = splitAtBreaks(coords, breaks).pop();
+    const bearing = showVertices ? null : routeHeading(last);
+    ends.push({ type: 'Feature', properties: { kind: 'head', ...(bearing != null && { bearing }) }, geometry: { type: 'Point', coordinates: coords[coords.length - 1] } });
   }
   map.getSource('route-ends').setData({ type: 'FeatureCollection', features: ends });
 }

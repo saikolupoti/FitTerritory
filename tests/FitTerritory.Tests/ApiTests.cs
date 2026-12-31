@@ -188,6 +188,68 @@ public class ApiTests : IClassFixture<ApiFactory>
     }
 
     [DatabaseFact]
+    public async Task A_gps_gap_is_not_counted_joined_or_claimed()
+    {
+        var a = await _api.JoinAsync();
+        var place = new Place();
+        // 400 m east, five silent minutes covering 300 m, then 280 m more.
+        var points = place.Walk(Ago(2), (0, 0), (400, 0))
+            .Concat(place.Walk(Ago(2).AddSeconds(600), (700, 0), (980, 0)));
+        var result = await a.CompleteAsync(await a.UploadAsync(points));
+
+        Assert.Equal("Completed", result.GetProperty("status").GetString());
+        Assert.InRange(result.GetProperty("distanceMeters").GetDouble(), 670, 690);
+        int at = Assert.Single(result.GetProperty("routeBreaks").EnumerateArray()).GetInt32();
+        Assert.InRange(at, 1, result.GetProperty("route").GetArrayLength() - 1);
+        Assert.Contains("GPS was paused or lost", result.GetProperty("note").GetString());
+        // Only the longer stretch's ribbon: 400 m x 30 m plus its rounded ends.
+        Assert.InRange(result.GetProperty("territory").GetProperty("areaSqM").GetDouble(), 11_000, 13_500);
+
+        var saved = (await a.GetAsync("/api/activities/mine"))[0];
+        Assert.Equal(at, saved.GetProperty("routeBreaks")[0].GetInt32());
+    }
+
+    [DatabaseFact]
+    public async Task A_loop_with_a_short_dropout_is_still_filled()
+    {
+        var a = await _api.JoinAsync();
+        var place = new Place();
+        var points = place.Walk(Ago(2), (0, 0), (300, 0), (300, 300), (60, 300))
+            .Concat(place.Walk(Ago(2).AddSeconds(640), (0, 300), (0, 0)));
+        var result = await a.CompleteAsync(await a.UploadAsync(points));
+        Assert.Equal(1, result.GetProperty("routeBreaks").GetArrayLength());
+        Assert.True(result.GetProperty("territory").GetProperty("areaSqM").GetDouble() > 90_000);
+    }
+
+    [DatabaseFact]
+    public async Task Paused_time_is_left_out_of_the_duration()
+    {
+        var a = await _api.JoinAsync();
+        var place = new Place();
+        async Task<int> Seconds(double hoursAgo, int paused) =>
+            (await a.CompleteAsync(await a.UploadAsync(place.Walk(Ago(hoursAgo), (0, 0), (420, 0))), paused: paused))
+                .GetProperty("durationSeconds").GetInt32();
+        Assert.InRange(await Seconds(6, 0), 299, 301);
+        Assert.InRange(await Seconds(4, 100), 199, 201);
+        Assert.InRange(await Seconds(2, -50), 299, 301);
+    }
+
+    [DatabaseFact]
+    public async Task Unusable_original_readings_never_block_a_save()
+    {
+        var a = await _api.JoinAsync();
+        var place = new Place();
+        object[] tracks = [new[] { new double?[] { 1e12, 17, 78, 5, null } }, new[] { new double?[] { 1, 2 } },
+            new[] { new double?[] { 1e12, 99, 78, 5, 1 } }, Array.Empty<double?[]>()];
+        for (int i = 0; i < tracks.Length; i++)
+        {
+            var id = await a.UploadAsync(place.Walk(Ago(2 + i), (0, 0), (400, 0)), tracks[i]);
+            Assert.Equal("Completed", (await a.CompleteAsync(id)).GetProperty("status").GetString());
+            Assert.Equal(i == 0, await _api.HasRawTrackAsync(id));
+        }
+    }
+
+    [DatabaseFact]
     public async Task Bad_input_is_a_clear_400()
     {
         var a = await _api.JoinAsync();
