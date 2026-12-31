@@ -27,8 +27,8 @@ frontend from the same origin.
 - **Home** — start walking, view today's completed distance/time, preview owned
   territory, and browse recent activity. Daily totals use the device's local-day
   boundaries and server-side aggregates rather than a truncated history list.
-- **Map** — your bases are green and rivals' are red, independently of the blue
-  interface and route accent.
+- **Map** — your bases are green and rivals' are violet, which most color-blind
+  people can tell apart. Orange is for actions and your route.
 - **Record** — pause/resume, a followed orange route, live distance/time/pace, GPS quality, and estimated claim eligibility
   from `/api/activities/rules`. Open routes can claim ribbon territory; no loop is
   required. The server remains authoritative for accepted distance and claims.

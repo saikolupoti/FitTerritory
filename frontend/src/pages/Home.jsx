@@ -7,7 +7,6 @@ import Icon from '../components/Icon.jsx';
 import RouteThumb from '../components/RouteThumb.jsx';
 import TerritoryPreview from '../components/TerritoryPreview.jsx';
 import RecordingRecoveryNotice from '../components/RecordingRecoveryNotice.jsx';
-import Leaderboard from './Leaderboard.jsx';
 import '../home.css';
 
 const pending = () => ({ status: 'loading', data: null });
@@ -65,7 +64,6 @@ export default function Home() {
   const nav = useNavigate();
   const [resources, setResources] = useState(initialData);
   const [refresh, setRefresh] = useState(0);
-  const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const retry = () => setRefresh((value) => value + 1);
 
   useEffect(() => {
@@ -117,128 +115,82 @@ export default function Home() {
   const { profile, summary, territories, activities } = resources;
   const today = summary.data;
   const mine = territories.data;
-  const dateLabel = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+  const dateLabel = new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   const recent = activities.data?.slice(0, 3);
+  const start = (activityType) => nav('/record', { state: { activityType } });
 
   return (
     <main className="home-page">
-      <header className="home-greeting">
-        <div>
-          <p className="home-overline">A little further, every day</p>
-          <h1>Hello, {user?.username || 'explorer'}.</h1>
-          <p className="home-intro">Make a little time for the world outside.</p>
+      <section className="home-hero" aria-label="Today">
+        <div className="home-hero-top"><h1>Hello, {user?.username || 'explorer'}</h1><time>{dateLabel}</time></div>
+        <div className={summary.status === 'ready' ? undefined : 'home-hero-loading'}>
+          {summary.status === 'loading' && <p role="status">Loading today's progress...</p>}
+          {summary.status === 'error' && <p>Today's progress is unavailable.</p>}
+          {summary.status === 'ready' && <>
+            <strong className="home-distance">{distance(today.todayDistanceMeters)}<small>km today</small></strong>
+            <p className="home-hero-detail">{today.todayActivities === 0 ? 'No walks yet today.'
+              : `${formatDuration(today.todayDurationSeconds)} over ${today.todayActivities} ${today.todayActivities === 1 ? 'activity' : 'activities'}`}</p>
+          </>}
         </div>
-        <div className="home-start-actions">
-          <button type="button" className="home-primary-button" onClick={() => nav('/record', { state: { activityType: 0 } })}>
-            <Icon name="walk" size={21} /> Start a walk <Icon name="arrow-right" size={18} />
-          </button>
-          <Link className="home-run-link" to="/record" state={{ activityType: 1 }}>
-            Prefer a run? <span>Start a run <Icon name="arrow-right" size={14} /></span>
-          </Link>
+        <div className="home-start">
+          <button type="button" className="walk" onClick={() => start(0)}><Icon name="walk" size={24} /> Start a walk</button>
+          <button type="button" className="run" onClick={() => start(1)} aria-label="Start a run"><Icon name="run" size={24} /> Run</button>
         </div>
-      </header>
-
-      <RecordingRecoveryNotice key={user.userId} userId={user.userId} />
-
-      <section className="home-today home-card" aria-labelledby="home-today-title">
-        <div className="home-section-heading">
-          <h2 id="home-today-title">Your day so far</h2>
-          <span className="home-date">{dateLabel}</span>
-        </div>
-        <ResourceNotice resource={summary} label="Today's progress" retry={retry} />
-        {summary.status === 'ready' && (
-          <>
-            <dl className="home-progress">
-              <div><dt><Icon name="distance" size={17} /> Distance</dt><dd>{distance(today.todayDistanceMeters)} <span>km</span></dd></div>
-              <div><dt><Icon name="clock" size={17} /> Activity time</dt><dd>{formatDuration(today.todayDurationSeconds)}</dd></div>
-              <div><dt><Icon name="walk" size={17} /> Activities</dt><dd>{today.todayActivities.toLocaleString()}</dd></div>
-            </dl>
-            {today.todayActivities === 0 && <p className="home-gentle-note">A fresh day. Your next walk is a good place to start.</p>}
-          </>
-        )}
       </section>
 
+      <RecordingRecoveryNotice key={user.userId} userId={user.userId} />
+      <ResourceNotice resource={summary.status === 'error' ? summary : profile} label="Your progress" retry={retry} />
+
+      {profile.status === 'ready' && <section className="home-stats" aria-label="Your progress">
+        <div><strong>{profile.data.streakCount.toLocaleString()}</strong><span>day streak</span></div>
+        <div><strong>{profile.data.totalPoints.toLocaleString()}</strong><span>points</span></div>
+        <Link to="/bases"><strong>{mine ? mine.length.toLocaleString() : '\u2013'}</strong><span>{mine?.length === 1 ? 'base' : 'bases'}</span></Link>
+      </section>}
+
       <div className="home-main-grid">
-        <section className="home-territory home-card" aria-labelledby="home-territory-title">
-          <div className="home-section-heading home-card-heading">
-            <div><p className="home-overline">Your corner of the world</p><h2 id="home-territory-title">Ground you've made yours</h2></div>
-            <span className="home-heading-icon" aria-hidden="true"><Icon name="map" size={23} /></span>
-          </div>
-          <ResourceNotice resource={territories} label="Your territories" retry={retry} />
-          {territories.status === 'ready' && (
-            <>
-              <TerritoryPreview territories={mine} userId={user?.userId} />
-              <div className="home-territory-footer">
-                <div><strong>{mine.length.toLocaleString()} {mine.length === 1 ? 'base' : 'bases'}</strong>
-                  <span>{area(mine.reduce((sum, territory) => sum + (territory.areaSqM || 0), 0))} owned</span></div>
-                <Link className="home-outline-link" to="/map">View map <Icon name="arrow-right" size={16} /></Link>
-              </div>
-            </>
-          )}
+        <section className="home-section" aria-labelledby="home-territory-title">
+          <div className="home-section-heading"><h2 id="home-territory-title">Your territory</h2><Link to="/map">Open map</Link></div>
+          <ResourceNotice resource={territories} label="Your territory" retry={retry} />
+          {territories.status === 'ready' && <div className="home-map">
+            <TerritoryPreview territories={mine} userId={user?.userId} />
+            {mine.length > 0 && <div className="home-map-label">
+              <strong>{area(mine.reduce((sum, territory) => sum + (territory.areaSqM || 0), 0))}</strong><span>held by you</span>
+            </div>}
+          </div>}
         </section>
 
-        <section className="home-recent home-card" aria-labelledby="home-recent-title">
-          <div className="home-section-heading home-card-heading">
-            <div><p className="home-overline">One step after another</p><h2 id="home-recent-title">Recent activity</h2></div>
-          </div>
-          <ResourceNotice resource={activities} label="Recent activities" retry={retry} />
-          {activities.status === 'ready' && (
-            recent.length ? (
-              <ol className="home-activity-list">
-                {recent.map((activity) => {
-                  const timestamp = activity.endTime || activity.startTime;
-                  const date = new Date(timestamp);
-                  const dateValid = timestamp && !Number.isNaN(date.getTime());
-                  return (
-                    <li key={activity.id}>
-                      <Link className="home-activity" to="/bases" state={historyState}>
-                        <span className="home-route-thumbnail"><RouteThumb coords={activity.route} breaks={activity.routeBreaks} size={64} height={64} stroke={2.5} /></span>
-                        <span className="home-activity-copy">
-                          <strong>{activity.activityType === 1 ? 'Run' : 'Walk'}</strong>
-                          <span>{distance(activity.distanceMeters)} km <span aria-hidden="true">&middot;</span> {formatDuration(activity.durationSeconds)}</span>
-                          {dateValid && <time dateTime={date.toISOString()}>{date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</time>}
-                        </span>
-                        <Icon name="chevron-right" size={17} />
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ol>
-            ) : (
-              <div className="home-empty-activity">
-                <Icon name="route" size={28} />
-                <h3>Your story starts with a walk</h3>
-                <p>Your recorded routes will appear here. No perfect pace needed.</p>
-              </div>
-            )
-          )}
-          <Link className="home-history-link" to="/bases" state={historyState}>All activities <Icon name="arrow-right" size={16} /></Link>
+        <section className="home-section" aria-labelledby="home-recent-title">
+          <div className="home-section-heading"><h2 id="home-recent-title">Latest activities</h2>
+            {recent?.length > 0 && <Link to="/bases" state={historyState}>See all</Link>}</div>
+          <ResourceNotice resource={activities} label="Latest activities" retry={retry} />
+          {activities.status === 'ready' && (recent.length ? (
+            <ol className="home-activity-list">
+              {recent.map((activity) => {
+                const date = new Date(activity.endTime || activity.startTime);
+                return (
+                  <li key={activity.id}>
+                    <Link className="home-activity" to="/bases" state={historyState}>
+                      <span className="home-route-thumbnail"><RouteThumb coords={activity.route} breaks={activity.routeBreaks} size={60} height={60} stroke={2.5} /></span>
+                      <span className="home-activity-copy">
+                        <strong>{distance(activity.distanceMeters)} km</strong>
+                        <span>{activity.activityType === 1 ? 'Run' : 'Walk'} &middot; {formatDuration(activity.durationSeconds)}
+                          {!Number.isNaN(date.getTime()) && <> &middot; <time dateTime={date.toISOString()}>{date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</time></>}</span>
+                      </span>
+                      <Icon name="chevron-right" size={18} />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ol>
+          ) : <div className="home-empty-activity"><h3>No activities yet</h3><p>Your routes will appear here after your first walk.</p></div>)}
+          {summary.status === 'ready' && today.totalActivities > 0 && <p className="home-total">
+            All time: {distance(today.totalDistanceMeters)} km over {today.totalActivities.toLocaleString()} {today.totalActivities === 1 ? 'activity' : 'activities'}</p>}
         </section>
       </div>
 
-      <section className="home-lifetime" aria-labelledby="home-lifetime-title">
-        <div className="home-lifetime-heading"><Icon name="activity" size={20} /><h2 id="home-lifetime-title">The bigger picture</h2></div>
-        <ResourceNotice resource={profile} label="Points and streak" retry={retry} />
-        <div className="home-lifetime-values">
-          {summary.status === 'ready' && <>
-            <p><strong>{distance(today.totalDistanceMeters)} km</strong><span>all-time distance</span></p>
-            <p><strong>{today.totalActivities.toLocaleString()}</strong><span>total activities</span></p>
-          </>}
-          {profile.status === 'ready' && <>
-            <p><strong>{profile.data.totalPoints.toLocaleString()}</strong><span>total points</span></p>
-            <p><strong>{profile.data.streakCount.toLocaleString()} {profile.data.streakCount === 1 ? 'day' : 'days'}</strong><span>current streak</span></p>
-          </>}
-        </div>
-      </section>
-
-      <details className="home-leaderboard home-card" onToggle={(event) => setLeaderboardOpen(event.currentTarget.open)}>
-        <summary>
-          <span className="home-heading-icon"><Icon name="trophy" size={21} /></span>
-          <span><strong>A little friendly competition</strong><span>Explore the community leaderboard</span></span>
-          <Icon name="chevron-right" size={19} />
-        </summary>
-        {leaderboardOpen && <div className="home-leaderboard-content"><Leaderboard embedded /></div>}
-      </details>
+      <Link className="home-board" to="/leaderboard">
+        <Icon name="trophy" size={28} /><span><strong>Leaderboard</strong>See who is ahead, and where they walk</span><Icon name="chevron-right" />
+      </Link>
     </main>
   );
 }

@@ -7,6 +7,7 @@ import { useTheme } from '../theme.jsx';
 import { cleanRoute, createGpsTracker, findBreaks, haversine, isGap, routeMeters } from '../gpsFilter';
 import { formatDuration, formatPace } from '../activityPresentation';
 import Icon from '../components/Icon';
+import useMapSheet from '../components/useMapSheet.js';
 import Modal from '../components/Modal';
 import ActivityResult from '../components/ActivityResult';
 import { acquireRecordingLock, deleteRecording, readRecording, saveRecording } from '../recordingStorage';
@@ -14,7 +15,7 @@ import {
   basemapStyle, applyBasemap, DEFAULT_CENTER, territoriesToGeoJSON,
   addTerritoryLayers, addRouteLayers, setRouteData, clearRoute, attachTerritoryPopup,
 } from '../mapConfig';
-import '../experience.css';
+import '../map-screens.css';
 
 function pathMeters(coords) {
   let meters = 0;
@@ -91,6 +92,8 @@ export default function Record() {
   const releaseLockRef = useRef(null);
   const operationRef = useRef(false);
   modeRef.current = mode;
+  const sheetRef = useRef(null);
+  useMapSheet(mapRef, sheetRef, sheetRef, [step, recoveryReady, recovery]);
 
   const liveCoords = useMemo(() => livePoints.map((p) => [p.lng, p.lat]), [livePoints]);
   const filterOptions = useMemo(() => gpsOptions(rules, activityType), [rules, activityType]);
@@ -664,113 +667,105 @@ export default function Record() {
 
   if (step === 'choose') return (
     <div className="wrap recording-page stack">
-      <header className="page-intro">
-        <span className="eyebrow">Make your next move</span>
-        <h1>Every route starts here.</h1>
-        <p>Walk your usual way or try something new. Open paths count too.</p>
-      </header>
+      <h1 className="title">Ready to go?</h1>
       <div className="activity-choices">
-        <button onClick={() => begin(0)}><span className="choice-icon"><Icon name="walk" size={32} /></span>
-          <strong>Go for a walk</strong><span>Your pace. Your path.</span><Icon name="arrow-right" /></button>
-        <button onClick={() => begin(1)}><span className="choice-icon"><Icon name="run" size={32} /></span>
-          <strong>Head out for a run</strong><span>Find your rhythm.</span><Icon name="arrow-right" /></button>
+        <button onClick={() => begin(0)}><Icon name="walk" size={40} /><span><strong>Go for a walk</strong>Claim ground at your own pace</span><Icon name="arrow-right" /></button>
+        <button className="run" onClick={() => begin(1)}><Icon name="run" size={40} /><span><strong>Head out for a run</strong>Cover more ground, faster</span><Icon name="arrow-right" /></button>
       </div>
-      <div className="recording-guide">
-        <Icon name="location" /><div><strong>Keep your phone ready</strong>
-          <p>Allow precise location and keep this screen open. Mobile browsers can pause GPS when locked or in the background.</p></div>
+      <div>
+        <div className="recording-guide">
+          <Icon name="location" /><div><strong>Keep this screen open</strong>
+            <p>Allow precise location. Phones can pause GPS when the screen is locked.</p></div>
+        </div>
+        <div className="recording-guide">
+          <Icon name="bases" /><div><strong>No loop required</strong>
+            <p>Any route can become a base. A closed loop can fill the space inside, too.</p></div>
+        </div>
+        {rules?.hiddenRadiusMeters > 0 && <div className="recording-guide">
+          <Icon name="shield" /><div><strong>Your start and finish stay private</strong>
+            <p>About {rules.hiddenRadiusMeters} m around them never becomes part of a base, so other players cannot see exactly where you live. Very short routes may not claim one.</p></div>
+        </div>}
       </div>
-      <div className="recording-guide">
-        <Icon name="bases" /><div><strong>No loop required</strong>
-          <p>Your accepted path can become ribbon territory. A qualifying loop can fill the space inside, too.</p></div>
-      </div>
-      {rules?.hiddenRadiusMeters > 0 && <div className="recording-guide">
-        <Icon name="user" /><div><strong>Your start and finish stay private</strong>
-          <p>About {rules.hiddenRadiusMeters} m around them never becomes part of a base, so other players cannot see exactly where you live. Very short routes may not claim one.</p></div>
-      </div>}
     </div>
   );
 
+  const kind = activityType === 1 ? 'run' : 'walk';
+  const gpsWaiting = gps.state === 'error' || gps.state === 'weak' || gps.state === 'locking' || staleGps;
+
   return (
-    <div className="wrap recording-page stack">
-      <header className="record-heading">
-        <button className="ghost icon-button" onClick={() => requestExit('choose')} disabled={busy} aria-label="Choose another activity">
-          <Icon name="arrow-left" /></button>
-        <div><span className="eyebrow">Your next stretch</span><h1>{activityType === 1 ? 'Record a run' : 'Record a walk'}</h1></div>
-        <span className="activity-type-icon"><Icon name={activityType === 1 ? 'run' : 'walk'} /></span>
-      </header>
+    <div className={`map-page ${unsaved ? 'recording' : ''}`}>
+      <div ref={containerRef} className="map-fill" role="region" aria-label="Map of your route" />
 
-      {unsaved && <section className="recording-stats" aria-label="Activity in progress">
-        <div className="record-distance"><span>Distance</span><strong>{(meters / 1000).toFixed(2)}<small>km</small></strong></div>
-        <div><span>Time</span><strong>{drawn ? '--' : formatDuration(elapsed)}</strong></div>
-        <div><span>Pace /km</span><strong>{drawn ? '--' : formatPace(elapsed, liveMeters)}</strong></div>
-      </section>}
-
-      {(mode === 'live' || mode === 'review') && <div className={`gps-status ${gps.state === 'error' || gps.state === 'weak' || staleGps ? 'gps-waiting' : ''}`}>
-        <Icon name="location" size={18} /><div><strong>{gpsLabel}</strong>
-          <span>{mode === 'review' ? 'Your route is ready to save.'
-            : paused ? 'Time and distance are on hold. Resume when you start moving again.'
-            : gps.accuracy != null ? `Reported accuracy: about ${Math.ceil(gps.accuracy)} m` : 'Waiting for a reliable location fix.'}
-            {skipped > 0 && ` ${skipped} unreliable readings filtered.`}</span></div>
-      </div>}
-      {recovered && <div className="notice" role="status">
-        Recovered recording. GPS is stopped; only the portion recorded before interruption will be submitted.
-        Save it before starting a new activity.
-      </div>}
-      {unsaved && <p className="recording-footnote" role="status">
-        {storedAt ? `Backed up on this device at ${new Date(storedAt).toLocaleTimeString()}.` : 'Saving local backup...'}
-        {' '}Clearing browser data removes the backup.
-      </p>}
-      {storageError && <div className="notice error" role="alert">{storageError}</div>}
-
-      <div className="map-panel record-map-panel">
-        <div className="map-toolbar">
-          <span className="inline-label"><Icon name="map" size={16} />{mode === 'draw' ? 'Tap the map to draw' : 'Your route'}</span>
-          <span className="grow" />
-          {mode === 'live' && !following && <button className="ghost" onClick={() => follow(true)}>
-            <Icon name="location" size={16} /> Re-centre</button>}
-          <button className="ghost icon-button" onClick={loadTerritories} aria-label="Refresh nearby territory"><Icon name="refresh" size={18} /></button>
+      <div className="map-head">
+        <button className="icon-button" onClick={() => requestExit('choose')} disabled={busy} aria-label="Choose another activity"><Icon name="arrow-left" /></button>
+        <div className="map-title">
+          <h1>{mode === 'draw' ? 'Tap the map to draw' : activityType === 1 ? 'Record a run' : 'Record a walk'}</h1>
+          {(mode === 'live' || mode === 'review') && <span role="status"
+            className={`track-gps ${mode === 'review' || paused ? 'off' : gpsWaiting ? 'waiting' : ''}`}>{gpsLabel}</span>}
         </div>
-        <div ref={containerRef} className="map-embed record-map" />
+        {mode === 'live' && !following
+          ? <button className="icon-button end" onClick={() => follow(true)} aria-label="Re-centre"><Icon name="location" /></button>
+          : <button className="icon-button end" onClick={loadTerritories} aria-label="Refresh nearby territory"><Icon name="refresh" /></button>}
       </div>
-      {mapErr && <div className="notice" role="status">{mapErr}</div>}
 
-      {unsaved && <section className="claim-progress" aria-label="Estimated claim eligibility">
-        <div><strong>{minimum == null ? 'Eligibility unavailable' : meters >= minimum ? 'Distance target reached' : `${Math.ceil(minimum - meters)} m to the distance target`}</strong>
-          {minimum != null && <span>{Math.floor(meters)} / {minimum} m</span>}</div>
-        {minimum > 0 && <progress value={progress} max={100} aria-label="Progress toward minimum claim distance" />}
-        <p>Estimate only. The server checks your GPS route before confirming territory. No loop required.
-          {rules?.hiddenRadiusMeters > 0 && ` About ${rules.hiddenRadiusMeters} m around your start and finish stays hidden and is not claimed.`}</p>
-      </section>}
-      {rulesError && <div className="notice">{rulesError} <button className="ghost" onClick={() => setRulesVersion((v) => v + 1)}>Retry rules</button></div>}
-      {mode === 'live' && vehicleWarn && <div className="notice" role="status">
-        Vehicle-like speed detected. The server excludes vehicle travel and keeps only your longest walk or run portion.
-      </div>}
-      {err && <div className="notice error" role="alert">{err}</div>}
+      <div className="map-alerts">
+        {storageError && <div className="notice error" role="alert">{storageError}</div>}
+        {err && <div className="notice error" role="alert">{err}</div>}
+        {mode === 'live' && vehicleWarn && <div className="notice" role="status">Moving at vehicle speed. Only your longest walk or run portion counts.</div>}
+        {mapErr && <div className="notice" role="status">{mapErr}</div>}
+        {rulesError && <div className="notice">{rulesError} <button className="ghost" onClick={() => setRulesVersion((v) => v + 1)}>Retry rules</button></div>}
+      </div>
 
-      {!unsaved && !result && <>
-        <button className="start-recording" disabled={busy} onClick={startLive}><Icon name="record" />Start {activityType === 1 ? 'run' : 'walk'}</button>
-        <p className="recording-footnote">Keep this screen open for GPS. Unfinished routes stay on this device for this account until saved or discarded.</p>
-        {rules?.allowMockActivities === true && <details className="developer-tools">
-          <summary>Developer tools</summary>
-          <p>Draw a test route instead of recording GPS. Drawn activities are simulated.</p>
-          <button className="secondary" disabled={busy} onClick={async () => {
-            if (await prepareRecording('draw')) { setMode('draw'); modeRef.current = 'draw'; }
-          }}>Draw test route</button>
-        </details>}
-      </>}
-      {unsaved && <div className="record-actions">
-        {mode === 'draw' && <button className="secondary" onClick={() => updateDrawPoints(drawPoints.slice(0, -1))} disabled={busy || !drawPoints.length}>Undo point</button>}
-        {mode === 'live' && <button className="secondary pause-recording" onClick={paused ? resume : pause} disabled={busy}>
-          <Icon name={paused ? 'play' : 'pause'} />{paused ? 'Resume' : 'Pause'}</button>}
-        <button className="finish-recording" onClick={finish} disabled={!canFinish || busy}>
-          <Icon name={mode === 'review' ? 'refresh' : 'stop'} />
-          {busy ? 'Saving activity...' : mode === 'review' ? recovered && !pendingRef.current ? 'Save recovered activity' : 'Retry save' : 'Stop & save'}
-        </button>
-        <button className="ghost discard-button" onClick={() => requestExit('idle')} disabled={busy}>Discard activity</button>
-        {!canFinish && <p className="recording-footnote">{mode === 'review'
-          ? 'Not enough points were recorded to save a route. Discard this draft to start again.'
-          : mode === 'draw' ? 'Add at least three points to draw a route.' : 'Move a little to record at least two GPS points.'}</p>}
-      </div>}
+      <section className="map-sheet track-sheet" ref={sheetRef} aria-label={unsaved ? 'Activity in progress' : 'Start recording'}>
+        {unsaved && <>
+          <div className="track-stats">
+            <div className="track-distance"><span>Distance</span><strong>{(meters / 1000).toFixed(2)}<small>km</small></strong></div>
+            <div><span>Time</span><strong>{drawn ? '--' : formatDuration(elapsed)}</strong></div>
+            <div><span>Pace /km</span><strong>{drawn ? '--' : formatPace(elapsed, liveMeters)}</strong></div>
+          </div>
+          {minimum > 0 && <div className="track-target">
+            <progress value={progress} max={100} aria-label="Progress toward minimum claim distance" />
+            <span>{meters >= minimum ? 'Far enough to try for a base' : `${Math.ceil(minimum - meters)} m more to try for a base`}</span>
+          </div>}
+          {paused && <p className="track-note">Time and distance are on hold. Resume when you start moving again.</p>}
+          {recovered && <p className="track-note" role="status">Recovered recording. GPS is stopped, so only the part recorded before the interruption will be saved.</p>}
+          {!canFinish && <p className="track-note">{mode === 'review'
+            ? 'Not enough points were recorded to save a route. Discard this draft to start again.'
+            : mode === 'draw' ? 'Add at least three points to draw a route.' : 'Start moving to record your route.'}</p>}
+          <div className="track-actions">
+            {mode === 'draw' && <button className="secondary" onClick={() => updateDrawPoints(drawPoints.slice(0, -1))} disabled={busy || !drawPoints.length}>Undo point</button>}
+            {mode === 'live' && <button className="secondary pause-recording" onClick={paused ? resume : pause} disabled={busy}>
+              <Icon name={paused ? 'play' : 'pause'} />{paused ? 'Resume' : 'Pause'}</button>}
+            <button className="finish-recording" onClick={finish} disabled={!canFinish || busy}>
+              <Icon name={mode === 'review' ? 'refresh' : 'stop'} />
+              {busy ? 'Saving...' : mode === 'review' ? recovered && !pendingRef.current ? 'Save recovered activity' : 'Retry save' : 'Stop & save'}
+            </button>
+          </div>
+          <details className="track-more" open={mode === 'review' || undefined}>
+            <summary>Details and discard</summary>
+            <p>{gps.accuracy != null && `GPS is accurate to about ${Math.ceil(gps.accuracy)} m. `}
+              {skipped > 0 && `${skipped} unreliable readings were ignored. `}
+              {storedAt ? `Backed up on this device at ${new Date(storedAt).toLocaleTimeString()}. ` : 'Saving a local backup... '}
+              Clearing browser data removes the backup.</p>
+            <p>The server checks your route before it confirms a base.
+              {rules?.hiddenRadiusMeters > 0 && ` About ${rules.hiddenRadiusMeters} m around your start and finish stays hidden and is not claimed.`}</p>
+            <button className="ghost discard-button" onClick={() => requestExit('idle')} disabled={busy}>Discard activity</button>
+          </details>
+        </>}
+
+        {!unsaved && !result && <>
+          <div className="track-actions"><button className="start-recording" disabled={busy} onClick={startLive}><Icon name={kind} size={26} />Start {kind}</button></div>
+          <p className="track-note">Keep this screen open so GPS keeps working.</p>
+          {rules?.allowMockActivities === true && <details className="developer-tools">
+            <summary>Developer tools</summary>
+            <p>Draw a test route instead of recording GPS. Drawn activities are simulated.</p>
+            <button className="secondary" disabled={busy} onClick={async () => {
+              if (await prepareRecording('draw')) { setMode('draw'); modeRef.current = 'draw'; }
+            }}>Draw test route</button>
+          </details>}
+        </>}
+      </section>
+
       {result && <ActivityResult result={result} coords={result.route || []} activityType={activityType}
         onClose={() => setResult(null)} onAnother={() => { reset(); setStep('choose'); }} />}
       {discardDialog}

@@ -12,6 +12,19 @@ export function formatPace(seconds, meters) {
   return Number.isFinite(pace) ? formatDuration(pace) : '--';
 }
 
+// "2 hours ago" for the last week, then a plain date.
+export function timeAgo(value, now = Date.now()) {
+  const time = new Date(value).getTime();
+  if (Number.isNaN(time)) return 'Date unavailable';
+  const minutes = Math.floor((now - time) / 60000);
+  const say = (count, unit) => `${count} ${unit}${count === 1 ? '' : 's'} ago`;
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return say(minutes, 'minute');
+  if (minutes < 1440) return say(Math.floor(minutes / 60), 'hour');
+  if (minutes < 10080) return say(Math.floor(minutes / 1440), 'day');
+  return new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 export function territoryOutcome(result) {
   if (result.status === 'Rejected') {
     return { label: 'Not counted', title: 'Activity not counted', icon: 'alert',

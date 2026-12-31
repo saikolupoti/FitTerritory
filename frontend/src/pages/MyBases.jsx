@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
-import { formatDuration, formatPace } from '../activityPresentation';
+import { formatDuration, formatPace, timeAgo } from '../activityPresentation';
+import BaseThumb from '../components/BaseThumb';
 import RouteThumb from '../components/RouteThumb';
 import Icon from '../components/Icon';
 import Modal from '../components/Modal';
-import '../experience.css';
 
 function formatDate(value, withTime = false) {
   const date = new Date(value);
@@ -69,18 +69,16 @@ export default function MyBases() {
     }
   }
 
+  const held = bases?.reduce((sum, base) => sum + (base.areaSqM || 0), 0) || 0;
+
   return (
     <div className="wrap stack">
-      <header className="page-intro">
-        <span className="eyebrow">Built one walk at a time</span>
-        <h1>Your ground. Your progress.</h1>
-        <p>Your current bases and the routes you have recorded.</p>
-      </header>
+      <h1 className="title">{tab === 'bases' ? 'Your bases' : 'Your activities'}</h1>
       <div className="tabs" role="group" aria-label="View bases or activities">
-        <button className={`tab ${tab === 'bases' ? 'active' : ''}`} aria-pressed={tab === 'bases'} onClick={() => setTab('bases')}>
+        <button className={tab === 'bases' ? 'active' : ''} aria-pressed={tab === 'bases'} onClick={() => setTab('bases')}>
           <Icon name="bases" size={18} /> Bases
         </button>
-        <button className={`tab ${tab === 'walks' ? 'active' : ''}`} aria-pressed={tab === 'walks'} onClick={() => setTab('walks')}>
+        <button className={tab === 'walks' ? 'active' : ''} aria-pressed={tab === 'walks'} onClick={() => setTab('walks')}>
           <Icon name="route" size={18} /> Activities
         </button>
       </div>
@@ -90,64 +88,61 @@ export default function MyBases() {
       </div>}
 
       {tab === 'bases' && !loading && !err && <>
-        {bases?.length === 0 && <div className="panel empty-activity">
-          <Icon name="bases" size={36} /><h3>Your first base starts with a walk.</h3>
-          <p>Open routes can claim ribbon territory. You do not need to return to your starting point.</p>
+        {bases?.length === 0 && <div className="empty-activity">
+          <Icon name="bases" size={40} /><h2>Your first base starts with a walk</h2>
+          <p>Any route can claim ground. You do not need to return to your starting point.</p>
           <button onClick={() => nav('/record', { state: { activityType: 0 } })}>Start a walk <Icon name="arrow-right" size={18} /></button>
         </div>}
-        {bases?.map((base) => <section key={base.id} className="panel stack">
-          <button className="base-summary-button" onClick={() => nav('/map', {
-            state: { focus: { id: base.id, lat: base.centerLat, lng: base.centerLng } },
-          })}>
-            <Icon name="bases" size={26} />
-            <div className="grow"><strong>{base.name}</strong><small>{base.city || 'City not set'} · View on map</small></div>
-            <Icon name="chevron-right" size={18} />
-          </button>
-          <div className="row" style={{ flexWrap: 'wrap' }}>
-            <span className="pill">{Math.round(base.areaSqM).toLocaleString()} m² held</span>
-            <span className="pill">{base.captureCount} captures</span>
-            <span className="muted" style={{ fontSize: 12 }}>Updated {formatDate(base.capturedAt)}</span>
-          </div>
-          <button className="ghost" aria-expanded={openId === base.id} onClick={() => toggleHistory(base.id)}>
-            {openId === base.id ? 'Hide territory history' : 'Territory history'}
-          </button>
-          {openId === base.id && <div className="stack">
-            {historyLoading && <p className="muted" role="status">Loading history...</p>}
-            {historyError && <p className="error" role="alert">{historyError} Close and reopen history to retry.</p>}
-            {!historyLoading && !historyError && history[base.id]?.length === 0 && <p className="muted">No history entries available.</p>}
-            {history[base.id]?.map((entry) => <div key={entry.id} className="item" style={{ flexWrap: 'wrap' }}>
-              <span className="pill">{entry.action === 'Defended' ? 'Updated' : entry.action}</span>
-              <span className="grow">{entry.newOwnerUsername}{entry.previousOwnerUsername && ` took over from ${entry.previousOwnerUsername}`}</span>
-              <time className="muted" style={{ fontSize: 12 }}>{formatDate(entry.capturedAt, true)}</time>
-            </div>)}
-          </div>}
-        </section>)}
+        {bases?.length > 0 && <p className="list-total"><strong>{Math.round(held).toLocaleString()} m²</strong> held across {bases.length} {bases.length === 1 ? 'base' : 'bases'}</p>}
+        <ul className="rows">
+          {bases?.map((base) => <li key={base.id}>
+            <div className="base-row">
+              <button className="row-button" aria-label={`Show ${base.name} on map`} onClick={() => nav('/map', {
+                state: { focus: { id: base.id, lat: base.centerLat, lng: base.centerLng } },
+              })}>
+                <BaseThumb boundary={base.boundary} holes={base.holes} />
+                <span className="grow"><strong>{base.name}</strong>
+                  <span>{Math.round(base.areaSqM).toLocaleString()} m²{base.city ? ` \u00b7 ${base.city}` : ''}</span>
+                  <span>Updated {timeAgo(base.capturedAt)}</span></span>
+              </button>
+              <button className="ghost" aria-expanded={openId === base.id} aria-label={`History of ${base.name}`} onClick={() => toggleHistory(base.id)}>
+                {openId === base.id ? 'Hide' : 'History'}
+              </button>
+            </div>
+            {openId === base.id && <div className="base-history">
+              {historyLoading && <p role="status">Loading history...</p>}
+              {historyError && <p className="error" role="alert">{historyError} Close and reopen history to retry.</p>}
+              {!historyLoading && !historyError && history[base.id]?.length === 0 && <p>No history entries available.</p>}
+              {history[base.id]?.length > 0 && <ol>
+                {history[base.id].map((entry) => <li key={entry.id}>
+                  <strong>{entry.action === 'Defended' ? 'Updated' : entry.action}</strong>
+                  <span>{entry.newOwnerUsername}{entry.previousOwnerUsername && ` took over from ${entry.previousOwnerUsername}`}</span>
+                  <time title={formatDate(entry.capturedAt, true)}>{timeAgo(entry.capturedAt)}</time>
+                </li>)}
+              </ol>}
+            </div>}
+          </li>)}
+        </ul>
       </>}
 
       {tab === 'walks' && !loading && !err && <>
-        {walks?.length === 0 && <div className="panel empty-activity">
-          <Icon name="walk" size={36} /><h3>Make your first move.</h3>
-          <p>A short walk is a good place to start. Your accepted routes will appear here.</p>
+        {walks?.length === 0 && <div className="empty-activity">
+          <Icon name="walk" size={40} /><h2>No activities yet</h2>
+          <p>A short walk is a good place to start. Your routes will appear here.</p>
           <button onClick={() => nav('/record')}>Record an activity</button>
         </div>}
-        {walks?.length > 0 && <p className="muted" style={{ fontSize: 12, margin: 0 }}>Your latest {walks.length} completed activities</p>}
-        <div className="walk-grid">
-          {walks?.map((walk) => <button key={walk.id} className="panel walk-row history-row" onClick={() => setDetail(walk)}>
-            <div className="walk-thumb"><RouteThumb coords={walk.route} breaks={walk.routeBreaks} size={80} height={80} stroke={3} /></div>
-            <div className="grow stack" style={{ gap: 8 }}>
-              <div className="activity-history-head">
-                <strong><Icon name={walk.activityType === 1 ? 'run' : 'walk'} size={16} />{walk.activityType === 1 ? 'Run' : 'Walk'}</strong>
-                <time>{formatDate(walk.endTime || walk.startTime)}</time>
-              </div>
-              <div className="history-numbers">
-                <div>{(walk.distanceMeters / 1000).toFixed(2)}<span>km</span></div>
-                <div>{formatDuration(walk.durationSeconds)}<span>time</span></div>
-                <div>{formatPace(walk.durationSeconds, walk.distanceMeters)}<span>/km</span></div>
-              </div>
-              <span className="history-route-type">{walk.isClosedRoute ? 'Closed-route bonus qualified' : 'Recorded route'}</span>
-            </div>
-          </button>)}
-        </div>
+        <ul className="rows">
+          {walks?.map((walk) => <li key={walk.id}>
+            <button className="row-button" onClick={() => setDetail(walk)}>
+              <RouteThumb coords={walk.route} breaks={walk.routeBreaks} size={64} height={64} stroke={2.5} />
+              <span className="grow"><strong>{(walk.distanceMeters / 1000).toFixed(2)} km</strong>
+                <span>{walk.activityType === 1 ? 'Run' : 'Walk'} &middot; {formatDuration(walk.durationSeconds)} &middot; {formatPace(walk.durationSeconds, walk.distanceMeters)} /km</span>
+                <span>{timeAgo(walk.endTime || walk.startTime)}{walk.isClosedRoute && ' \u00b7 Loop bonus'}</span></span>
+              <Icon name="chevron-right" size={18} />
+            </button>
+          </li>)}
+        </ul>
+        {walks?.length > 0 && <p className="list-note">Showing your latest {walks.length}</p>}
       </>}
 
       {detail && <Modal title={formatDate(detail.endTime || detail.startTime)} onClose={() => setDetail(null)}>

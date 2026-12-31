@@ -107,7 +107,6 @@ function PreviewMap({ data }) {
         <Icon name="map" size={20} /><p>{error}</p>
         <button type="button" className="home-text-button" onClick={() => setAttempt((value) => value + 1)}>Retry map</button>
       </div>}
-      {status === 'ready' && <span className="territory-preview-label"><span /> Your territory</span>}
     </div>
   );
 }

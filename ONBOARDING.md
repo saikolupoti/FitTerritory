@@ -284,7 +284,8 @@ Errors look like `{ "error": "message" }`.
 | --- | --- |
 | `/login`, `/register` | Sign in, sign up |
 | `/` | Today, territory preview, recent activity, leaderboard |
-| `/map` | Your bases (green) and rivals' (red) |
+| `/map` | Your bases (green) and rivals' (violet) |
+| `/leaderboard` | Top three and rankings; tapping a player opens their bases on the map |
 | `/map?player={userId}` | One player's bases, opened from the leaderboard |
 | `/record` | Record, recover, save |
 | `/bases` | Your bases with history, and past activities |
@@ -292,7 +293,8 @@ Errors look like `{ "error": "message" }`.
 
 - There is no state library: pages load their own data through `api.js`.
 - The token is in `localStorage`. A 401 signs the user out but keeps unfinished recordings.
-- Colours are CSS variables in `styles.css`; dark mode overrides them. Use the variables.
+- Colours are CSS variables in `styles.css`; dark mode overrides them. Use the variables: orange for actions and the route, green for your bases, violet for rivals, red only for errors.
+- `/map` and `/record` are full-screen maps with floating panels (`map-screens.css`). `useMapSheet.js` tells the map which part a panel covers.
 - Only one tab per account can record, enforced with the Web Locks API.
 - More detail on recovery and map tiles is in [`frontend/README.md`](frontend/README.md).
 

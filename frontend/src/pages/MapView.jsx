@@ -5,7 +5,9 @@ import { api } from '../api';
 import { useAuth } from '../auth.jsx';
 import { useTheme } from '../theme.jsx';
 import Icon from '../components/Icon.jsx';
+import useMapSheet from '../components/useMapSheet.js';
 import { basemapStyle, applyBasemap, DEFAULT_CENTER, territoriesToGeoJSON, addTerritoryLayers, attachTerritoryPopup, playerFrame } from '../mapConfig';
+import '../map-screens.css';
 
 export default function MapView() {
   const { user } = useAuth();
@@ -19,6 +21,10 @@ export default function MapView() {
   const mapRef = useRef(null);
   const containerRef = useRef(null);
   const requestRef = useRef(0);
+  const sheetRef = useRef(null);
+  const handleRef = useRef(null);
+  const swipeRef = useRef({ y: 0, moved: false });
+  const [open, setOpen] = useState(false);
   const initialTheme = useRef(effective);
   const [nearby, setNearby] = useState([]); // the bases listed: nearby ones, or one player's
   const [player, setPlayer] = useState(null);
@@ -100,7 +106,7 @@ export default function MapView() {
         if (frame.length) {
           const bounds = new maplibregl.LngLatBounds();
           frame.forEach((point) => bounds.extend(point));
-          map.fitBounds(bounds, { padding: 70, maxZoom: 16, duration: 700 });
+          map.fitBounds(bounds, { padding: 40, maxZoom: 16, duration: 700 });
         }
         return;
       }
@@ -149,7 +155,7 @@ export default function MapView() {
         const b = new maplibregl.LngLatBounds();
         let any = false;
         all.forEach((t) => (t.boundary || []).forEach((c) => { b.extend(c); any = true; }));
-        if (any) map.fitBounds(b, { padding: 70, maxZoom: 16, duration: 700 });
+        if (any) map.fitBounds(b, { padding: 40, maxZoom: 16, duration: 700 });
         else map.flyTo({ center: [center.lng, center.lat], zoom: 15 });
       } else {
         map.flyTo({ center: [center.lng, center.lat], zoom: 15 });
@@ -173,75 +179,74 @@ export default function MapView() {
     return () => { requestRef.current += 1; };
   }, [ready, load]);
 
+  useMapSheet(mapRef, sheetRef, handleRef, [ready]);
+
+  // The panel opens with a tap or by pulling it up.
+  function endSwipe(event) {
+    const distance = event.clientY - swipeRef.current.y;
+    swipeRef.current.moved = Math.abs(distance) > 24;
+    if (swipeRef.current.moved) setOpen(distance < 0);
+  }
+
   function focusBase(t) {
+    setOpen(false);
     mapRef.current?.flyTo({ center: [t.centerLng, t.centerLat], zoom: 16 });
   }
 
   const isMe = playerId === user?.userId;
-  const count = `${nearby.length} ${playerId ? (nearby.length === 1 ? 'base' : 'bases') : 'nearby'}`;
+  const name = !playerId ? 'Bases near you' : isMe ? 'Your bases' : player ? `${player.username}'s bases` : 'Player bases';
+  const count = `${nearby.length} ${nearby.length === 1 ? 'base' : 'bases'}`;
+  const empty = ready && !loading && !err && nearby.length === 0;
 
   return (
-    <div className="wrap stack" style={{ gap: 14 }}>
-      <div className="row">
-        <div className="grow">
-          <h1 className="title" style={{ overflowWrap: 'anywhere' }}>
-            {!playerId ? 'Explore' : isMe ? 'Your bases' : player ? `${player.username}'s bases` : 'Player bases'}</h1>
-          <p className="subtitle" style={{ marginBottom: 0 }}>
-            {!playerId ? 'Bases around you.' : <Link to="/map">Show bases around me</Link>}</p>
-        </div>
-        <button className="secondary" onClick={load} disabled={!ready || loading}>
-          <Icon name="refresh" size={18} /> Refresh
-        </button>
-      </div>
+    <div className="map-page">
+      <div ref={containerRef} className="map-fill" role="region" aria-label={playerId ? "Map of one player's bases" : 'Map of nearby territories'} />
 
-      <div className="map-panel">
-        <div className="map-toolbar">
+      <div className="map-head">
+        <div className="map-title">
+          <h1>{name}</h1>
           <div className="legend">
-            {(!playerId || isMe) && <span><i className="sw green" /> Your bases</span>}
-            {!isMe && <span><i className="sw red" /> {player ? player.username : 'Rivals'}</span>}
+            {(!playerId || isMe) && <span><i className="sw mine" /> Yours</span>}
+            {!isMe && <span><i className="sw rival" /> {player ? player.username : 'Rivals'}</span>}
           </div>
-          <div className="grow" />
-          <span className="pill">{loading ? 'Loading...' : err ? 'Not updated' : count}</span>
+          {playerId && <Link to="/map">Show bases around me</Link>}
         </div>
-        <div ref={containerRef} className="map-embed" role="region" aria-label={playerId ? 'Map of one player\'s bases' : 'Map of nearby territories'} />
+        <button className="icon-button end" onClick={load} disabled={!ready || loading} aria-label="Refresh bases"><Icon name="refresh" /></button>
       </div>
 
-      {loading && <div className="muted" role="status">{ready ? (playerId ? 'Finding their bases...' : 'Finding nearby bases...') : 'Loading the map...'}</div>}
-      {err && <div className="panel error" role="alert">{err} {nearby.length > 0 && 'Previously loaded bases are shown below.'}</div>}
-      {mapError && <div className="panel error" role="alert">{mapError}</div>}
-      {locationNote && <div className="panel muted" role="status"><Icon name="location" size={16} /> {locationNote}</div>}
-      {ready && !loading && !err && nearby.length === 0 && (
-        <div className="panel stack center map-empty">
-          <Icon name="map" size={28} />
-          <b>{!playerId ? 'No nearby bases yet' : isMe ? 'You have no bases yet' : `${player?.username || 'This player'} has no bases yet`}</b>
-          <span className="muted">{playerId && !isMe ? 'Their area appears here once they claim a base.'
-            : 'Record a walk or run to claim your first territory. Open routes count too.'}</span>
-        </div>
-      )}
+      <div className="map-alerts">
+        {err && <div className="notice error" role="alert">{err} {nearby.length > 0 && 'Previously loaded bases are still shown.'}</div>}
+        {mapError && <div className="notice error" role="alert">{mapError}</div>}
+        {locationNote && <div className="notice" role="status">{locationNote}</div>}
+      </div>
 
-      {nearby.length > 0 && (
-        <div className="stack">
-          <div className="muted" style={{ fontWeight: 700, fontSize: 13 }}>{playerId ? 'BASES' : 'NEARBY BASES'}</div>
+      <section className={`map-sheet ${open ? 'open' : ''}`} ref={sheetRef} aria-label="List of bases">
+        <button className="sheet-handle" ref={handleRef} aria-expanded={open}
+          onPointerDown={(event) => { swipeRef.current = { y: event.clientY, moved: false }; event.currentTarget.setPointerCapture(event.pointerId); }}
+          onPointerUp={endSwipe} onClick={() => { if (!swipeRef.current.moved) setOpen((value) => !value); swipeRef.current.moved = false; }}>
+          <span className="grow" aria-live="polite">
+            <strong>{loading ? 'Finding bases...' : err ? 'Not updated' : count}</strong>
+            <small>{!empty ? 'Choose one to see it on the map' : playerId && !isMe ? `${player?.username || 'This player'} has no bases yet`
+              : playerId ? 'You have no bases yet' : 'No bases here yet'}</small>
+          </span>
+          <Icon name="chevron-right" />
+        </button>
+        <div className="sheet-body">
+          {empty && <p>{playerId && !isMe ? 'Their area appears here once they claim a base.'
+            : 'Record a walk or run to claim your first territory. Open routes count too.'}</p>}
           {nearby.map((t) => {
             const mine = t.ownerUserId === user?.userId;
             return (
-              <button key={t.id} className="item nearby-base" onClick={() => focusBase(t)}
+              <button key={t.id} className="nearby-base" onClick={() => focusBase(t)}
                 aria-label={`Show ${t.name} on map, ${mine ? 'your base' : 'rival base'}`}>
-                <span className={`rank ${mine ? 'mine' : 'rival'}`}>
-                  <Icon name="bases" />
-                </span>
-                <span className="grow">
-                  <b>{t.name}</b>
-                  <span className="muted" style={{ display: 'block', fontSize: 12 }}>
-                    {mine ? 'You' : t.ownerUsername || 'Rival'} · {t.city || '—'}
-                  </span>
-                </span>
-                <span className="pill">{Math.round(t.areaSqM).toLocaleString()} m²</span>
+                <i className={`who ${mine ? 'mine' : ''}`} />
+                <span className="grow"><b>{t.name}</b><small>{mine ? 'You' : t.ownerUsername || 'Rival'}{t.city ? ` \u00b7 ${t.city}` : ''}</small></span>
+                <span className="area">{Math.round(t.areaSqM).toLocaleString()} m²</span>
               </button>
             );
           })}
         </div>
-      )}
+      </section>
     </div>
   );
 }

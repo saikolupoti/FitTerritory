@@ -1,0 +1,73 @@
+/* Full-screen map pages: Map and Record. Panels float over the map. */
+.map-page { position: relative; height: 100%; min-height: 420px; overflow: hidden; --sheet: 0px; --side: 0px; }
+.map-page .map-fill { position: absolute; inset: 0; }
+.map-page .maplibregl-ctrl-top-right { top: 72px; right: calc(2px + var(--side)); }
+.map-page .maplibregl-ctrl-bottom-right { bottom: var(--sheet); right: var(--side); }
+.map-page .maplibregl-ctrl-attrib { font-size: 11px; }
+
+.map-head { position: absolute; z-index: 3; top: 12px; left: 12px; right: calc(12px + var(--side)); display: flex; align-items: flex-start; gap: 8px; pointer-events: none; }
+.map-head > * { pointer-events: auto; }
+.map-title { background: var(--card); border-radius: 16px; padding: 10px 16px; box-shadow: var(--shadow-md); min-width: 0; }
+.map-title h1 { font-size: 18px; font-weight: 800; letter-spacing: -.02em; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
+.map-title a { display: flex; align-items: center; min-height: 44px; margin-bottom: -8px; font-size: 13px; }
+.map-head .icon-button { background: var(--card); color: var(--ink); border-radius: 16px; box-shadow: var(--shadow-md); min-width: 48px; min-height: 48px; }
+.map-head .icon-button:hover { background: var(--primary-soft); }
+.map-head .end { margin-left: auto; }
+.map-alerts { position: absolute; z-index: 3; top: 84px; left: 12px; right: calc(66px + var(--side)); display: grid; gap: 8px; justify-items: start; pointer-events: none; }
+.map-alerts > * { pointer-events: auto; box-shadow: var(--shadow-md); max-width: 420px; margin: 0; }
+
+.map-sheet { position: absolute; z-index: 4; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; background: var(--card); border-radius: 24px 24px 0 0; box-shadow: 0 -8px 28px rgba(0, 0, 0, .14); }
+
+/* Map: list of bases */
+.sheet-handle { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: transparent; color: var(--ink); box-shadow: none; border-radius: 24px 24px 0 0; padding: 22px 20px 16px; touch-action: none; }
+.sheet-handle:hover { background: transparent; }
+.sheet-handle::before { content: ''; position: absolute; top: 9px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 4px; background: var(--line); }
+.sheet-handle strong { display: block; font-size: 18px; font-weight: 800; letter-spacing: -.02em; }
+.sheet-handle small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.sheet-handle > .icon { color: var(--muted); transform: rotate(-90deg); transition: transform .2s ease; }
+.map-sheet.open .sheet-handle > .icon { transform: rotate(90deg); }
+.sheet-body { height: 0; visibility: hidden; overflow-y: auto; padding: 0 20px; transition: height .22s ease; }
+.map-sheet.open .sheet-body { height: min(46dvh, 400px); visibility: visible; }
+.sheet-body > p { color: var(--muted); margin: 4px 0 16px; }
+
+/* Record: numbers and controls */
+.track-sheet { max-height: 72%; padding: 20px 20px max(14px, env(safe-area-inset-bottom)); gap: 14px; overflow-y: auto; }
+.track-gps { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--green); margin-top: 2px; }
+.track-gps::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: currentColor; flex: none; }
+.track-gps.waiting { color: var(--primary); }
+.track-gps.off { color: var(--muted); }
+.track-stats { display: grid; grid-template-columns: 1fr auto auto; align-items: end; gap: 22px; font-variant-numeric: tabular-nums; }
+.track-stats span { display: block; font-size: 13px; color: var(--muted); }
+.track-stats strong { display: block; font-size: 22px; font-weight: 800; letter-spacing: -.03em; line-height: 1.2; }
+.track-stats .track-distance strong { font-size: clamp(40px, 13vw, 56px); line-height: 1; letter-spacing: -.05em; }
+.track-stats small { font-size: 18px; font-weight: 700; color: var(--muted); letter-spacing: 0; margin-left: 5px; }
+.track-target { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+.track-target progress { appearance: none; display: block; width: 100%; height: 8px; border: 0; border-radius: 8px; overflow: hidden; background: var(--card-2); }
+.track-target progress::-webkit-progress-bar { background: var(--card-2); }
+.track-target progress::-webkit-progress-value { background: var(--green); border-radius: 8px; }
+.track-target progress::-moz-progress-bar { background: var(--green); border-radius: 8px; }
+.track-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.track-actions button { display: flex; align-items: center; justify-content: center; gap: 10px; flex: 1 1 0; min-height: 60px; border-radius: 18px; font-size: 18px; font-weight: 750; white-space: nowrap; padding: 12px; }
+.track-actions .secondary { background: var(--card-2); border-color: transparent; }
+.track-actions .finish-recording { flex-grow: 1.5; }
+.track-note { margin: 0; font-size: 13px; color: var(--muted); }
+.track-more { font-size: 13px; color: var(--muted); }
+.track-more summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 650; }
+.track-more p { margin: 0 0 10px; }
+.track-more .discard-button { color: var(--red); padding-left: 0; font-size: 16px; }
+
+/* Leaving by accident would stop GPS, so the menus step aside while recording. */
+.app:has(.map-page) .topbar { display: none; }
+.app:has(.map-page.recording) .bottomnav { display: none; }
+
+@media (min-width: 1000px) {
+  .map-sheet { left: auto; top: 16px; right: 16px; bottom: 16px; width: 360px; border-radius: 24px; box-shadow: var(--shadow-lg); }
+  .sheet-handle { cursor: default; }
+  .sheet-handle::before, .sheet-handle > .icon { display: none; }
+  .sheet-body, .map-sheet.open .sheet-body { flex: 1; height: auto; min-height: 0; visibility: visible; }
+  .track-sheet { top: auto; max-height: calc(100% - 32px); }
+}
+@media (max-height: 560px) {
+  .track-stats .track-distance strong { font-size: 40px; }
+  .track-actions button { min-height: 48px; }
+}

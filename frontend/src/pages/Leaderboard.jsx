@@ -10,7 +10,7 @@ const METRICS = [
   { key: 'bases', label: 'Bases', icon: 'bases', unit: '' },
 ];
 
-export default function Leaderboard({ embedded = false }) {
+export default function Leaderboard() {
   const { user } = useAuth();
   const [metric, setMetric] = useState('points');
   const [scope, setScope] = useState('global');
@@ -37,12 +37,20 @@ export default function Leaderboard({ embedded = false }) {
   }, [metric, scope, reload]);
 
   const unit = METRICS.find((m) => m.key === metric)?.unit || '';
+  const score = (entry) => `${metric === 'distance' ? entry.value.toFixed(2) : entry.value.toLocaleString()}${unit ? ` ${unit}` : ''}`;
+  const entries = data?.entries || [];
+  const podium = entries.length >= 3 ? entries.slice(0, 3) : [];
+  const link = (entry) => ({
+    key: `${entry.userId}-${entry.rank}`,
+    to: `/map?player=${entry.userId}`,
+    title: entry.userId === user?.userId ? 'Show your bases on the map' : `Show ${entry.username}'s bases on the map`,
+  });
 
   return (
-    <div className={embedded ? 'stack' : 'wrap stack'}>
+    <div className="wrap stack">
       <div>
-        <h2 className="title" style={embedded ? { fontSize: 20 } : undefined}>Leaderboard</h2>
-        {!embedded && <p className="subtitle">A little friendly competition, one outing at a time.</p>}
+        <h1 className="title">Leaderboard</h1>
+        <p className="subtitle">Tap a player to see their area on the map.</p>
       </div>
 
       <div className="tabs" role="group" aria-label="Leaderboard metric">
@@ -52,9 +60,10 @@ export default function Leaderboard({ embedded = false }) {
           </button>
         ))}
       </div>
-      <div className="tabs" role="group" aria-label="Leaderboard area">
-        <button className={scope === 'global' ? 'active' : ''} aria-pressed={scope === 'global'} onClick={() => setScope('global')}><Icon name="map" size={16} /> Global</button>
-        <button className={scope === 'city' ? 'active' : ''} aria-pressed={scope === 'city'} onClick={() => setScope('city')}><Icon name="location" size={16} /> My city</button>
+      <div className="scope" role="group" aria-label="Leaderboard area">
+        <button className={scope === 'global' ? 'active' : ''} aria-pressed={scope === 'global'} onClick={() => setScope('global')}>Everyone</button>
+        <button className={scope === 'city' ? 'active' : ''} aria-pressed={scope === 'city'} onClick={() => setScope('city')}>
+          {scope === 'city' && data?.city ? data.city : 'My city'}</button>
       </div>
 
       {loading && <div className="muted" role="status">Loading leaderboard...</div>}
@@ -62,30 +71,36 @@ export default function Leaderboard({ embedded = false }) {
         <button className="secondary" onClick={() => setReload((value) => value + 1)}><Icon name="refresh" /> Try again</button>
       </div>}
 
-      {data && data.metric === metric && data.scope === scope && !loading && (
-        <div className="stack">
-          {data.city && <div className="muted">City: {data.city}</div>}
-          {data.entries.length === 0 && <div className="panel center muted">
-            {scope === 'city' && !data.city ? 'Set your city in Profile to see its leaderboard.' : 'No entries yet.'}
-          </div>}
-          {data.entries.map((e) => {
-            const isMe = e.userId === user?.userId;
-            const rankClass = e.rank <= 3 ? `rank g${e.rank}` : 'rank';
-            return (
-              <Link key={`${e.userId}-${e.rank}`} to={`/map?player=${e.userId}`} className="item leaderboard-entry"
-                title={isMe ? 'Show your bases on the map' : `Show ${e.username}'s bases on the map`} style={isMe ? { borderColor: 'var(--primary)', background: 'var(--primary-soft)' } : undefined}>
-                <div className={rankClass}>{e.rank}</div>
-                <div className="grow">
-                  <b>{e.username}{isMe ? ' (you)' : ''}</b>
-                  <div className="muted" style={{ fontSize: 12 }}>{e.city || '—'}</div>
-                </div>
-                <b>{metric === 'distance' ? e.value.toFixed(2) : e.value}{unit ? ` ${unit}` : ''}</b>
-                <Icon name="chevron-right" size={16} />
-              </Link>
-            );
+      {data && data.metric === metric && data.scope === scope && !loading && <>
+        {entries.length === 0 && <div className="empty-activity"><Icon name="trophy" size={40} />
+          <h2>No one here yet</h2>
+          <p>{scope === 'city' && !data.city ? 'Set your city in Profile to see its leaderboard.' : 'Record a walk to be the first.'}</p>
+        </div>}
+        {podium.length > 0 && <ol className="podium" aria-label="Top three">
+          {podium.map((entry, index) => {
+            const { key, ...to } = link(entry);
+            return <li key={key} className={`place-${index + 1}`}><Link {...to}>
+              <span className="initial">{entry.username.charAt(0).toUpperCase()}</span>
+              <b>{entry.userId === user?.userId ? 'You' : entry.username}</b>
+              <span className="score">{score(entry)}</span>
+              <span className="step">{entry.rank}</span>
+            </Link></li>;
           })}
-        </div>
-      )}
+        </ol>}
+        <ol className="rows">
+          {entries.slice(podium.length).map((entry) => {
+            const { key, ...to } = link(entry);
+            const isMe = entry.userId === user?.userId;
+            return <li key={key}><Link {...to} className={`row-button ${isMe ? 'me' : ''}`}>
+              <span className="place">{entry.rank}</span>
+              <span className="grow"><strong>{isMe ? `${entry.username} (you)` : entry.username}</strong>
+                {entry.city && <span>{entry.city}</span>}</span>
+              <b>{score(entry)}</b>
+              <Icon name="chevron-right" size={18} />
+            </Link></li>;
+          })}
+        </ol>
+      </>}
     </div>
   );
 }

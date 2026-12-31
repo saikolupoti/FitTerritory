@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-
-function fmtDate(s) {
-  try { return new Date(s).toLocaleString(); } catch { return s; }
-}
+import { timeAgo } from '../activityPresentation';
+import Icon from '../components/Icon.jsx';
 
 export default function Notifications() {
   const [items, setItems] = useState([]);
@@ -42,35 +40,31 @@ export default function Notifications() {
 
   return (
     <div className="wrap stack">
-      <div className="row">
-        <div className="grow">
-          <h2 className="title">Notifications</h2>
-          <p className="subtitle">{unread} unread</p>
-        </div>
-        {unread > 0 && <button className="secondary" onClick={readAll}>Mark all read</button>}
+      <div className="row page-head">
+        <h1 className="title grow">Alerts</h1>
+        {unread > 0 && <button className="ghost" onClick={readAll}>Mark all read</button>}
       </div>
 
-      {loading && <div className="muted">Loading…</div>}
-      {err && <div className="error">{err}</div>}
-      {!loading && items.length === 0 && (
-        <div className="panel center muted">No notifications yet.</div>
-      )}
+      {loading && <p className="muted" role="status">Loading your alerts...</p>}
+      {err && <div className="notice error" role="alert">{err} <button className="ghost" onClick={load}>Retry</button></div>}
+      {!loading && !err && items.length === 0 && <div className="empty-activity">
+        <Icon name="check" size={40} /><h2>You are all caught up</h2>
+        <p>We will tell you here when someone takes ground from your bases.</p>
+      </div>}
 
-      {items.map((n) => (
-        <div
-          key={n.id}
-          className={`panel notif ${n.isRead ? '' : 'unread'}`}
-          onClick={() => !n.isRead && readOne(n.id)}
-          style={{ cursor: n.isRead ? 'default' : 'pointer' }}
-        >
-          <div className="row">
-            {!n.isRead && <span className="dot" />}
-            <b className="grow">{n.title}</b>
-            <span className="muted" style={{ fontSize: 12 }}>{fmtDate(n.createdAt)}</span>
-          </div>
-          <div className="muted" style={{ marginTop: 4 }}>{n.body}</div>
-        </div>
-      ))}
+      <ul className="rows">
+        {items.map((n) => {
+          const Row = n.isRead ? 'div' : 'button';
+          return <li key={n.id}>
+            <Row className={`row-button alert-row ${n.isRead ? '' : 'unread'}`} onClick={n.isRead ? undefined : () => readOne(n.id)}>
+              <span className="alert-icon"><Icon name={/Captured/.test(n.type) ? 'bases' : 'info'} size={22} /></span>
+              <span className="grow"><strong>{n.title}</strong><span>{n.body}</span>
+                <time dateTime={n.createdAt}>{timeAgo(n.createdAt)}</time></span>
+              {!n.isRead && <span className="dot" role="img" aria-label="Unread" />}
+            </Row>
+          </li>;
+        })}
+      </ul>
     </div>
   );
 }

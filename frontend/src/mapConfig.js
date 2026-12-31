@@ -6,14 +6,14 @@ import { splitAtBreaks } from './gpsFilter.js';
 const BASEMAP_ATTR = '© <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener noreferrer">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>';
 const MAP_COLORS = {
   light: {
-    background: '#f2f4f6', urban: '#e8ecf0', green: '#d6e7d8', water: '#b8d5eb',
-    building: '#d7dde4', road: '#ffffff', roadEdge: '#c8d0da', path: '#8c9e92',
-    rail: '#a5afbc', boundary: '#bdc6d1', label: '#354a60', halo: '#f8fafc',
+    background: '#f5f1ea', urban: '#eee8de', green: '#d9e6cd', water: '#b5d6e6',
+    building: '#e2dacd', road: '#ffffff', roadEdge: '#dbd2c4', path: '#a39a86',
+    rail: '#bdb4a6', boundary: '#cfc5b6', label: '#4f473c', halo: '#fdfbf7',
   },
   dark: {
-    background: '#111923', urban: '#182431', green: '#1b352d', water: '#193b55',
-    building: '#283747', road: '#3d5064', roadEdge: '#182330', path: '#74978a',
-    rail: '#53667a', boundary: '#44586d', label: '#c9d8e8', halo: '#111923',
+    background: '#191918', urban: '#20201e', green: '#22301f', water: '#173443',
+    building: '#2b2a28', road: '#45423e', roadEdge: '#1d1c1b', path: '#857d70',
+    rail: '#5c5852', boundary: '#55504a', label: '#dcd5ca', halo: '#191918',
   },
 };
 
@@ -99,7 +99,11 @@ export function applyBasemap(map, theme = 'light') {
 // Backwards-compatible default (light) style.
 export const OSM_STYLE = basemapStyle('light');
 
-// Route colour: must stand out from the blue water, green bases and red rivals.
+// Your bases and rivals': green and violet stay distinct with red-green colour blindness.
+const MINE_COLOR = '#16a34a';
+const RIVAL_COLOR = '#8b5cf6';
+
+// Route colour: must stand out from the water and from both kinds of base.
 export const ROUTE_COLOR = '#fc4c02';
 
 export const DEFAULT_CENTER = [78.4867, 17.385]; // Hyderabad [lng, lat]
@@ -169,18 +173,18 @@ function arrowImage(size) {
   return ctx.getImageData(0, 0, size, size);
 }
 
-// Adds the territory fill/line layers to a loaded map (green = mine, red = rivals).
+// Adds the territory fill/line layers to a loaded map (green = mine, violet = rivals).
 export function addTerritoryLayers(map) {
   map.addSource('territories', { type: 'geojson', data: territoriesToGeoJSON([], null) });
   map.addLayer({
     id: 'terr-fill', type: 'fill', source: 'territories',
-    paint: { 'fill-color': ['case', ['get', 'mine'], '#16a34a', '#ef4444'], 'fill-opacity': 0.30 },
+    paint: { 'fill-color': ['case', ['get', 'mine'], MINE_COLOR, RIVAL_COLOR], 'fill-opacity': 0.32 },
   });
   map.addLayer({
     id: 'terr-line', type: 'line', source: 'territories',
     layout: { 'line-join': 'round' },
     paint: {
-      'line-color': ['case', ['get', 'mine'], '#16a34a', '#ef4444'],
+      'line-color': ['case', ['get', 'mine'], MINE_COLOR, RIVAL_COLOR],
       'line-width': 2.5,
       'line-opacity': 0.9,
     },

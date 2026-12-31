@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes, NavLink, useLocation } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, NavLink, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { useAuth } from './auth.jsx';
 import { useTheme } from './theme.jsx';
@@ -8,6 +8,7 @@ import Register from './pages/Register.jsx';
 import Home from './pages/Home.jsx';
 import MapView from './pages/MapView.jsx';
 import Record from './pages/Record.jsx';
+import Leaderboard from './pages/Leaderboard.jsx';
 import MyBases from './pages/MyBases.jsx';
 import Notifications from './pages/Notifications.jsx';
 import Profile from './pages/Profile.jsx';
@@ -66,6 +67,7 @@ function Shell({ children }) {
       <div className="content">{children}</div>
 
       <nav className="bottomnav" aria-label="Main navigation">
+        <Link to="/" className="nav-brand" aria-hidden="true" tabIndex={-1}>Fit<span>Territory</span></Link>
         <NavLink to="/" end className={({ isActive }) => isActive ? 'active' : ''}>
           <Icon name="home" />Home
         </NavLink>
@@ -78,6 +80,9 @@ function Shell({ children }) {
         </NavLink>
         <NavLink to="/bases" className={({ isActive }) => isActive ? 'active' : ''}>
           <Icon name="bases" />Bases
+        </NavLink>
+        <NavLink to="/leaderboard" className={({ isActive }) => 'nav-board' + (isActive ? ' active' : '')}>
+          <Icon name="trophy" />Leaderboard
         </NavLink>
         <NavLink to="/profile" className={({ isActive }) => isActive ? 'active' : ''}>
           <Icon name="user" />Profile
@@ -97,6 +102,7 @@ export default function App() {
       <Route path="/" element={<RequireAuth><Shell><Home /></Shell></RequireAuth>} />
       <Route path="/map" element={<RequireAuth><Shell><MapView /></Shell></RequireAuth>} />
       <Route path="/record" element={<RequireAuth><Shell><Record key={user?.userId} /></Shell></RequireAuth>} />
+      <Route path="/leaderboard" element={<RequireAuth><Shell><Leaderboard /></Shell></RequireAuth>} />
       <Route path="/bases" element={<RequireAuth><Shell><MyBases /></Shell></RequireAuth>} />
       <Route path="/profile" element={<RequireAuth><Shell><Profile /></Shell></RequireAuth>} />
       <Route path="/alerts" element={<RequireAuth><Shell><Notifications /></Shell></RequireAuth>} />

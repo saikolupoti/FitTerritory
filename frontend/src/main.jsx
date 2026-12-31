@@ -6,6 +6,7 @@ import { AuthProvider } from './auth.jsx';
 import { ThemeProvider } from './theme.jsx';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './styles.css';
+import './experience.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

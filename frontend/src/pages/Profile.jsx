@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
 import { useTheme } from '../theme.jsx';
@@ -11,7 +12,7 @@ const EMOJIS = [
   ['🚀', 'Rocket'], ['🏔️', 'Mountain'], ['🌊', 'Wave'],
 ];
 const COLORS = [
-  ['#356AA0', 'Blue'], ['#15803d', 'Green'], ['#7e22ce', 'Purple'],
+  ['#C43A00', 'Orange'], ['#356AA0', 'Blue'], ['#15803d', 'Green'], ['#7e22ce', 'Purple'],
   ['#be185d', 'Rose'], ['#0e7490', 'Teal'], ['#475569', 'Slate'],
 ];
 const THEME_OPTIONS = [
@@ -127,14 +128,11 @@ export default function Profile() {
 
   return (
     <div className="wrap stack profile-page">
-      <div>
-        <h1 className="title">Profile</h1>
-        <p className="subtitle">Your identity, your preferences.</p>
-      </div>
+      <h1 className="title">Profile</h1>
 
       {loading && <div className="muted" role="status">Loading your profile...</div>}
       {loadError && (
-        <div className="panel stack">
+        <div className="stack">
           <div className="error" role="alert">{loadError}</div>
           <button className="secondary" onClick={() => setReload((value) => value + 1)}>
             <Icon name="refresh" /> Try again
@@ -142,7 +140,7 @@ export default function Profile() {
         </div>
       )}
 
-      <section className="panel stack profile-identity" aria-label="Identity">
+      <section className="stack profile-identity" aria-label="Identity">
         <div className="row profile-identity-row">
           <button className="profile-avatar" style={{ background: color }}
             onClick={() => setPicking((value) => !value)} aria-label="Customize avatar on this device"
@@ -161,13 +159,12 @@ export default function Profile() {
             <Icon name="edit" size={16} /> Edit
           </button>
         </div>
-        <p className="profile-note">Your avatar is personal to this device. Your display name and city are saved to your account.</p>
         {avatarError && <div className="error" role="alert">{avatarError}</div>}
 
         {picking && (
           <div id="avatar-picker" className="avatar-picker stack">
             <fieldset className="profile-choices">
-              <legend>Avatar on this device</legend>
+              <legend>Avatar, saved only on this device</legend>
               <div className="emoji-row">
                 <button className={`emoji-opt ${!avatar?.emoji ? 'active' : ''}`}
                   onClick={() => saveAvatar({ ...avatar, emoji: null })}
@@ -195,17 +192,22 @@ export default function Profile() {
         )}
       </section>
 
-      <section className="panel" aria-labelledby="account-heading">
-        <h2 id="account-heading" className="section-heading"><Icon name="user" /> Account details</h2>
+      {prof && <section className="home-stats" aria-label="Your progress">
+        <div><strong>{(prof.totalPoints ?? 0).toLocaleString()}</strong><span>points</span></div>
+        <div><strong>{(prof.streakCount ?? 0).toLocaleString()}</strong><span>day streak</span></div>
+        <Link to="/leaderboard"><Icon name="trophy" size={26} /><span>Leaderboard</span></Link>
+      </section>}
+
+      <section aria-labelledby="account-heading">
+        <h2 id="account-heading" className="section-heading">Account</h2>
         <dl className="profile-details">
           <div className="prof-row"><dt>Email</dt><dd>{prof?.email || 'Not available'}</dd></div>
-          <div className="prof-row"><dt>City</dt><dd>{prof ? prof.city || 'Not set' : 'Not available'}</dd></div>
           <div className="prof-row"><dt>Member since</dt><dd>{memberDate(prof?.createdAt)}</dd></div>
         </dl>
       </section>
 
-      <section className="panel stack" aria-labelledby="appearance-heading">
-        <h2 id="appearance-heading" className="section-heading"><Icon name="sun" /> Appearance</h2>
+      <section className="stack" aria-labelledby="appearance-heading">
+        <h2 id="appearance-heading" className="section-heading">Appearance</h2>
         <div className="theme-seg" role="group" aria-label="Appearance">
           {THEME_OPTIONS.map((option) => (
             <button key={option.key} className={mode === option.key ? 'active' : ''}
@@ -214,9 +216,7 @@ export default function Profile() {
             </button>
           ))}
         </div>
-        <p className="profile-note">{mode === 'auto'
-          ? `Auto uses light from 7 am to 7 pm, then dark. Currently ${effective}.`
-          : `${mode === 'light' ? 'Light' : 'Dark'} appearance is selected.`}</p>
+        {mode === 'auto' && <p className="profile-note">Light from 7 am to 7 pm, then dark. Currently {effective}.</p>}
       </section>
 
       <button className="secondary profile-logout" onClick={logout}><Icon name="logout" /> Log out</button>
