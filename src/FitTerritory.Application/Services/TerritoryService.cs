@@ -18,6 +18,7 @@ public class TerritoryService : ITerritoryService
     private readonly INotificationService _notifications;
     private readonly IReverseGeocoder _geocoder;
     private readonly TerritorySettings _cfg;
+    private readonly ActivitySettings _activityCfg;
     private readonly GeometryFactory _factory =
         NtsGeometryServices.Instance.CreateGeometryFactory(srid: 4326);
 
@@ -26,13 +27,15 @@ public class TerritoryService : ITerritoryService
         IGeoService geo,
         INotificationService notifications,
         IReverseGeocoder geocoder,
-        IOptions<TerritorySettings> cfg)
+        IOptions<TerritorySettings> cfg,
+        IOptions<ActivitySettings> activityCfg)
     {
         _db = db;
         _geo = geo;
         _notifications = notifications;
         _geocoder = geocoder;
         _cfg = cfg.Value;
+        _activityCfg = activityCfg.Value;
     }
 
     public async Task<string?> ResolveCityAsync(
@@ -48,9 +51,33 @@ public class TerritoryService : ITerritoryService
         Activity activity, IReadOnlyList<ActivityPoint> points, string? city)
     {
         // The exact walked-track shape (corridor ribbon + interior fill for loops).
-        var claim = _geo.BuildTrackTerritory(points, _cfg.CorridorRadiusMeters, activity.RouteBreaks);
-        if (claim == null) return null;
+        var claims = _geo.BuildTrackTerritories(points, _cfg.CorridorRadiusMeters, activity.RouteBreaks);
+        if (claims.Count == 0) return null;
+        if (claims.Count == 1) return await ClaimAsync(activity, claims[0], city);
 
+        // GPS gaps left separate areas. The largest always claims, as for any route. The
+        // others claim when they hold enough walking to have been an activity of their own.
+        var stretches = RouteGaps.Split(points, activity.RouteBreaks ?? Array.Empty<int>());
+        TerritoryResult? main = null;
+        for (int i = 0; i < claims.Count; i++)
+        {
+            double walked = stretches
+                .Where(s => claims[i].Contains(_factory.CreatePoint(new Coordinate(s[0].Longitude, s[0].Latitude))))
+                .Sum(s => _geo.TotalDistanceMeters(s));
+            if (i > 0 && walked < _activityCfg.MinClaimDistanceMeters) continue;
+
+            var result = await ClaimAsync(activity, claims[i], city);
+            // Later areas must see this one (names, merging with own bases).
+            await _db.SaveChangesAsync();
+            if (result != null)
+                main = main == null ? result : main with { BonusPoints = main.BonusPoints + result.BonusPoints };
+        }
+        return main;
+    }
+
+    // Apply one connected area. The caller owns the transaction and the global lock.
+    private async Task<TerritoryResult?> ClaimAsync(Activity activity, Polygon claim, string? city)
+    {
         var challenger = await _db.Users.FindAsync(activity.UserId);
         var now = DateTime.UtcNow;
 
@@ -79,8 +106,9 @@ public class TerritoryService : ITerritoryService
                 continue;
 
             contested.Remove(t);
-            claim = _geo.SafeDifference(claim, t.Polygon);
-            if (claim == null) return null; // the whole route lies on ground it cannot take
+            var remaining = _geo.SafeDifference(claim, t.Polygon);
+            if (remaining == null) return null; // the whole route lies on ground it cannot take
+            claim = remaining;
         }
 
         // Then take only the portion of each rival base that was actually walked over.

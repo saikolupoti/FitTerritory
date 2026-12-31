@@ -40,7 +40,7 @@ public class ActivitySettings
 
     // GPS silence longer than this many seconds AND metres is a gap in the route: the
     // path between is unknown, so it is not drawn as a straight line or counted.
-    public double RouteGapSeconds { get; set; } = 30;
+    public double RouteGapSeconds { get; set; } = 60;
     public double RouteGapMeters { get; set; } = 50;
     public int MaxRouteGaps { get; set; } = 200;
 

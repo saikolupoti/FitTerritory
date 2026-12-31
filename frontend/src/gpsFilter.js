@@ -24,7 +24,7 @@ const DEFAULTS = {
   maxJumpSpeed: 12, // m/s: nobody on foot moves this fast (the server agrees)
   lockReadings: 3, // consecutive readings that must agree before a route starts
   minMove: 4, // metres between kept points
-  gapSeconds: 30, // signal lost for longer than this...
+  gapSeconds: 60, // no signal for longer than this (some phones update only every 40 s)...
   gapMeters: 50, // ...and further than this is a gap, not a straight line
   accuracyScale: 0.7, // reported accuracy is a radius; the filter needs per-axis error
   walkAgility: 0.25, // how sharply speed can change (m²/s³); higher follows corners
@@ -79,17 +79,18 @@ function createGate(cfg) {
         Math.abs(r.lat) > 90 || Math.abs(r.lng) > 180 || r.accuracy <= 0 || r.t <= 0) {
       return { released: [], reason: 'invalid-reading' };
     }
-    const previous = last || waiting[waiting.length - 1];
+    let previous = last || waiting[waiting.length - 1];
     if (previous && r.t <= previous.t) return { released: [], reason: 'stale-reading' };
     if (r.accuracy > cfg.maxAccuracy) return { released: [], reason: 'low-accuracy' };
 
     if (last) {
-      if (tooFast(last, r)) return { released: [], reason: 'jump' };
       if (!isGap(last, r, cfg)) {
+        if (tooFast(last, r)) return { released: [], reason: 'jump' };
         last = r;
         return { released: [r] };
       }
-      last = null; // signal was lost: make sure it is steady again
+      last = null; // signal was lost or paused, perhaps for a drive: start afresh here
+      previous = null;
     }
     // The first fix after switching GPS on is often far away. Start only when
     // several readings agree, and forget earlier ones that do not.

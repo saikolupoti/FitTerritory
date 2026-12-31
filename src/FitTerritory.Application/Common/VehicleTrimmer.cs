@@ -5,7 +5,8 @@ namespace FitTerritory.Application.Common;
 /// <summary>
 /// Anti-cheat trim: separates walking/running from vehicle travel anywhere in a
 /// route and keeps the longest continuous foot portion. Speed is judged over a
-/// rolling window, so a single GPS spike or a short sprint is forgiven.
+/// rolling window, so a single GPS spike or a short sprint is forgiven. A route gap
+/// is never counted (see RouteGaps), so on its own it is not treated as a ride.
 /// </summary>
 public static class VehicleTrimmer
 {
@@ -49,7 +50,7 @@ public static class VehicleTrimmer
         List<ActivityPoint> points, double[] along, ActivitySettings cfg)
     {
         int n = points.Count;
-        var fast = new List<(int Start, int End)>();
+        var fast = new List<(int Start, int End, bool OnlyGaps)>();
         int j = 0;
         for (int i = 1; i < n; i++)
         {
@@ -61,20 +62,22 @@ public static class VehicleTrimmer
             if (seconds < 5) continue; // too short to judge speed reliably
             if ((along[i] - along[start]) / seconds <= cfg.VehicleSpeedMps) continue;
 
+            bool gap = start == i - 1 && seconds > cfg.RouteGapSeconds && along[i] - along[start] > cfg.RouteGapMeters;
             if (fast.Count > 0 && start <= fast[^1].End)
-                fast[^1] = (fast[^1].Start, i);
+                fast[^1] = (fast[^1].Start, i, fast[^1].OnlyGaps && gap);
             else
-                fast.Add((start, i));
+                fast.Add((start, i, gap));
         }
 
         // Keep only sustained rides, or a fast stretch that dominates the rest
         // of the route (a short ride at the very end).
         return fast.Where(f =>
         {
+            if (f.OnlyGaps) return false;
             if (Seconds(f.Start, f.End) >= cfg.VehicleMinSeconds) return true;
             double rest = Seconds(f.Start, n - 1);
             return rest > 0 && (along[n - 1] - along[f.Start]) / rest > cfg.VehicleSpeedMps * 0.6;
-        }).ToList();
+        }).Select(f => (f.Start, f.End)).ToList();
 
         double Seconds(int from, int to) =>
             (points[to].RecordedAt - points[from].RecordedAt).TotalSeconds;

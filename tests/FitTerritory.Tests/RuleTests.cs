@@ -57,11 +57,31 @@ public class RuleTests
     }
 
     [Fact]
-    public void A_ride_hidden_in_a_gps_gap_is_dropped()
+    public void A_ride_hidden_in_a_gps_gap_is_not_counted_but_keeps_both_walks()
     {
+        // Walk 360 m, drive 3 km with GPS off, walk 240 m.
         var points = Route((300, 1.2));
-        points.Add(new ActivityPoint { RecordedAt = Start.AddSeconds(600), Longitude = 3360 }); // 10 m/s
-        Assert.True(Trim(points).Kept <= 360);
+        points.AddRange(Route((200, 1.2)).Select(p => new ActivityPoint
+        {
+            RecordedAt = p.RecordedAt.AddSeconds(600), Longitude = p.Longitude + 3360 // 10 m/s
+        }));
+        double Metres(ActivityPoint a, ActivityPoint b) => Math.Abs(b.Longitude - a.Longitude);
+
+        Assert.Equal(0, Trim(points).Trimmed);
+        var breaks = RouteGaps.Find(points, new ActivitySettings(), Metres);
+        var parts = RouteGaps.Split(points, breaks);
+        Assert.Equal(new[] { 360.0, 240.0 }, parts.Select(p => Math.Round(Metres(p[0], p[^1]))));
+    }
+
+    [Fact]
+    public void A_recorded_ride_is_still_dropped_when_gps_also_cut_out_during_it()
+    {
+        var points = Route((600, 1.4), (40, 12)); // walk 840 m, then 40 s of a recorded ride...
+        double t = 640, x = points[^1].Longitude + 1200;
+        t += 100; // ...100 silent seconds in it...
+        for (int s = 0; s <= 40; s += 2) // ...and 40 more recorded seconds
+            points.Add(new ActivityPoint { RecordedAt = Start.AddSeconds(t + s), Longitude = x + 12 * s });
+        Assert.InRange(Trim(points).Kept, 700, 1000);
     }
 
     [Fact]

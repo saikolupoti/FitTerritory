@@ -102,9 +102,13 @@ public class GeoService : IGeoService
     /// Ground inside a GPS gap is not claimed; the largest connected area is kept.
     /// </summary>
     public Polygon? BuildTrackTerritory(
+        IReadOnlyList<ActivityPoint> points, double corridorRadiusMeters, IReadOnlyList<int>? breaks = null) =>
+        BuildTrackTerritories(points, corridorRadiusMeters, breaks).FirstOrDefault();
+
+    public IReadOnlyList<Polygon> BuildTrackTerritories(
         IReadOnlyList<ActivityPoint> points, double corridorRadiusMeters, IReadOnlyList<int>? breaks = null)
     {
-        if (points.Count == 0) return null;
+        if (points.Count == 0) return Array.Empty<Polygon>();
         if (corridorRadiusMeters <= 0) corridorRadiusMeters = 15.0;
 
         // Convert the metric corridor radius to degrees (~111.32 km per degree).
@@ -140,8 +144,7 @@ public class GeoService : IGeoService
             }
         }
 
-        if (parts.Count == 0) return null;
-        return parts.Count == 1 ? ExtractLargestPolygon(parts[0]) : SafeUnion(parts);
+        return UnionParts(parts);
     }
 
     /// <summary>
@@ -260,15 +263,18 @@ public class GeoService : IGeoService
     }
 
     // Union of many geometries, returning the largest resulting polygon. Null if empty.
-    public Polygon? SafeUnion(IEnumerable<Geometry> geometries)
+    public Polygon? SafeUnion(IEnumerable<Geometry> geometries) => UnionParts(geometries).FirstOrDefault();
+
+    private IReadOnlyList<Polygon> UnionParts(IEnumerable<Geometry> geometries)
     {
         var arr = geometries.Where(g => g != null && !g.IsEmpty).ToArray();
-        if (arr.Length == 0) return null;
-        try { return ExtractLargestPolygon(_factory.BuildGeometry(arr).Union()); }
+        if (arr.Length == 0) return Array.Empty<Polygon>();
+        if (arr.Length == 1) return Polygons(arr[0]);
+        try { return Polygons(_factory.BuildGeometry(arr).Union()); }
         catch
         {
             var repaired = arr.Select(g => g.Buffer(0)).Cast<Geometry>().ToArray();
-            return ExtractLargestPolygon(_factory.BuildGeometry(repaired).Union());
+            return Polygons(_factory.BuildGeometry(repaired).Union());
         }
     }
 

@@ -459,13 +459,15 @@ export default function Record() {
   }
 
   function pause() {
+    if (watchRef.current == null) return; // already paused (double tap)
     stopWatch();
     setPaused(true);
     persistDraft({ pauses: [...draftRef.current.pauses, [Date.now(), null]], elapsedSeconds: activeSeconds() });
   }
 
   function resume() {
-    persistDraft({ pauses: draftRef.current.pauses.map(([from, to]) => [from, to ?? Date.now()]) });
+    if (watchRef.current != null) return;
+    persistDraft({ pauses: draftRef.current.pauses.map(([from, to]) => [from, to ?? Math.max(from, Date.now())]) });
     setPaused(false);
     setClock(Date.now());
     startWatch();

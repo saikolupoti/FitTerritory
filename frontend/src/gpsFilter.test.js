@@ -94,6 +94,19 @@ test('lost signal leaves a gap that is neither joined nor counted', () => {
   assert.deepEqual(splitAtBreaks(route, breaks).flat(), route);
 });
 
+test('walking on after a pause and a drive keeps both walks', () => {
+  const readings = [...walk(400), ...walk(400, { from: 20_560, at: START + 1_000_000 })];
+  for (const route of [cleanRoute(readings), follow(readings).filter((r) => r.accepted).map((r) => ({ ...r.point, t: r.t }))]) {
+    assert.equal(findBreaks(route).length, 1);
+    assert(Math.abs(metres(route) - 1117) < 1117 * 0.1, `${metres(route)} m`);
+  }
+});
+
+test('a phone that updates only every 40 seconds still records a walk', () => {
+  const readings = walk(800).filter((_, i) => i % 40 === 0);
+  assert(Math.abs(metres(cleanRoute(readings)) - 1092) < 1092 * 0.1);
+});
+
 test('a short dropout and a pause on the spot do not split the route', () => {
   const dropout = [...walk(100), ...walk(100, { from: 168, at: START + 120_000 })];
   const pause = [...walk(100), ...walk(100, { from: 140, at: START + 700_000 })];

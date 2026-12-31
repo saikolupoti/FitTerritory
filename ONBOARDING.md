@@ -176,7 +176,7 @@ Suggested reading order: `ActivityService.CompleteAsync`, `TerritoryService.Proc
 1. Lock this activity. If it is already finished, return the stored receipt.
 2. Clean the points: drop accuracy worse than 40 m and jumps faster than 12 m/s.
 3. Remove vehicle travel and keep the longest walk/run portion.
-4. Find gaps: more than 30 s without GPS *and* more than 50 m moved. They split the route
+4. Find gaps: more than 60 s without GPS *and* more than 50 m moved. They split the route
    (`RouteBreaks`) and are not drawn, counted or claimed. `gpsFilter.js` uses the same rule.
    Then work out distance, duration (minus pauses), and start and end from GPS timestamps.
 5. Look up the city, *before* the shared lock because this is an external call.
@@ -211,7 +211,8 @@ The values live in `appsettings.json` under `Activity` and `Territory`.
 | Smallest piece an owner keeps | 300 m² |
 | Sharing window | 60 s |
 | Capture cooldown | 0 hours (off) |
-| GPS gap | over 30 s without GPS and over 50 m moved; at most 200 per route |
+| GPS gap | over 60 s without GPS and over 50 m moved; at most 200 per route |
+| Bases from a route with gaps | the largest area, plus every other one holding 250 m of walking |
 | Points per activity | at most 50,000 GPS points |
 | Oldest recording accepted | 30 days |
 

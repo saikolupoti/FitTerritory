@@ -19,6 +19,10 @@ public interface IGeoService
     Polygon? BuildTrackTerritory(
         IReadOnlyList<ActivityPoint> points, double corridorRadiusMeters, IReadOnlyList<int>? breaks = null);
 
+    // The same, but every separate area a route with GPS gaps leaves, largest first.
+    IReadOnlyList<Polygon> BuildTrackTerritories(
+        IReadOnlyList<ActivityPoint> points, double corridorRadiusMeters, IReadOnlyList<int>? breaks = null);
+
     // Turn any walked path (open, out-and-back or loop) into a territory built
     // from fixed hex-grid cells, unioned into a single Polygon (SRID 4326).
     Polygon? BuildHexTerritory(

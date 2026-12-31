@@ -353,7 +353,8 @@ public class ActivityService : IActivityService
                 double d = _geo.Haversine(last.Latitude, last.Longitude, p.Latitude, p.Longitude);
                 double dt = (p.RecordedAt - last.RecordedAt).TotalSeconds;
                 if (dt <= 0) continue;
-                if (d / dt > _cfg.MaxJumpSpeedMps) continue; // teleport spike
+                // After a gap they may have driven elsewhere; that stretch is not counted.
+                if (dt <= _cfg.RouteGapSeconds && d / dt > _cfg.MaxJumpSpeedMps) continue; // teleport spike
             }
 
             kept.Add(p);

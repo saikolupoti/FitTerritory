@@ -192,21 +192,50 @@ public class ApiTests : IClassFixture<ApiFactory>
     {
         var a = await _api.JoinAsync();
         var place = new Place();
-        // 400 m east, five silent minutes covering 300 m, then 280 m more.
+        // 400 m east, five silent minutes covering 300 m, then 200 m more.
         var points = place.Walk(Ago(2), (0, 0), (400, 0))
-            .Concat(place.Walk(Ago(2).AddSeconds(600), (700, 0), (980, 0)));
+            .Concat(place.Walk(Ago(2).AddSeconds(600), (700, 0), (900, 0)));
         var result = await a.CompleteAsync(await a.UploadAsync(points));
 
         Assert.Equal("Completed", result.GetProperty("status").GetString());
-        Assert.InRange(result.GetProperty("distanceMeters").GetDouble(), 670, 690);
+        Assert.InRange(result.GetProperty("distanceMeters").GetDouble(), 590, 610);
         int at = Assert.Single(result.GetProperty("routeBreaks").EnumerateArray()).GetInt32();
         Assert.InRange(at, 1, result.GetProperty("route").GetArrayLength() - 1);
         Assert.Contains("GPS was paused or lost", result.GetProperty("note").GetString());
-        // Only the longer stretch's ribbon: 400 m x 30 m plus its rounded ends.
+        // Only the 400 m x 30 m ribbon: 200 m is too short to claim by itself.
         Assert.InRange(result.GetProperty("territory").GetProperty("areaSqM").GetDouble(), 11_000, 13_500);
 
         var saved = (await a.GetAsync("/api/activities/mine"))[0];
         Assert.Equal(at, saved.GetProperty("routeBreaks")[0].GetInt32());
+    }
+
+    [DatabaseFact]
+    public async Task Two_walks_joined_by_a_paused_drive_each_claim_a_base()
+    {
+        var (rival, a) = (await _api.JoinAsync(), await _api.JoinAsync());
+        var place = new Place();
+        await rival.WalkAsync(place, Ago(5), (15_200, -200), (15_200, 200));
+        var points = place.Walk(Ago(2), (0, 0), (500, 0))
+            .Concat(place.Walk(Ago(2).AddSeconds(1500), (15_000, 0), (15_400, 0)));
+        var result = await a.CompleteAsync(await a.UploadAsync(points), paused: 1100);
+
+        Assert.InRange(result.GetProperty("distanceMeters").GetDouble(), 890, 910);
+        var bases = (await a.GetAsync("/api/territories/mine")).EnumerateArray().ToArray();
+        Assert.Equal(2, bases.Length);
+        Assert.Equal(2, bases.Select(b => b.GetProperty("name").GetString()).Distinct().Count());
+        Assert.InRange(result.GetProperty("pointsEarned").GetInt32(), 339, 340); // 900 m + new base + capture
+        Assert.Equal(2, (await rival.GetAsync("/api/territories/mine")).GetArrayLength());
+        Assert.Single((await rival.GetAsync("/api/notifications")).EnumerateArray());
+    }
+
+    [DatabaseFact]
+    public async Task A_phone_that_updates_every_40_seconds_still_counts()
+    {
+        var a = await _api.JoinAsync();
+        var points = new Place().Walk(Ago(2), (0, 0), (840, 0)).Where((_, i) => i % 8 == 0);
+        var result = await a.CompleteAsync(await a.UploadAsync(points));
+        Assert.InRange(result.GetProperty("distanceMeters").GetDouble(), 830, 850);
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("routeBreaks").ValueKind);
     }
 
     [DatabaseFact]
@@ -215,7 +244,7 @@ public class ApiTests : IClassFixture<ApiFactory>
         var a = await _api.JoinAsync();
         var place = new Place();
         var points = place.Walk(Ago(2), (0, 0), (300, 0), (300, 300), (60, 300))
-            .Concat(place.Walk(Ago(2).AddSeconds(640), (0, 300), (0, 0)));
+            .Concat(place.Walk(Ago(2).AddSeconds(700), (0, 300), (0, 0)));
         var result = await a.CompleteAsync(await a.UploadAsync(points));
         Assert.Equal(1, result.GetProperty("routeBreaks").GetArrayLength());
         Assert.True(result.GetProperty("territory").GetProperty("areaSqM").GetDouble() > 90_000);
