@@ -138,6 +138,19 @@ export default function Record() {
     return () => document.removeEventListener('visibilitychange', visibility);
   }, []);
 
+  // Phones pause GPS when the screen locks, so keep it on while recording. The
+  // browser drops the lock in the background; it is requested again on return.
+  useEffect(() => {
+    if (mode !== 'live' || hidden || !navigator.wakeLock) return;
+    let ended = false;
+    let lock = null;
+    navigator.wakeLock.request('screen').then((value) => {
+      if (ended) value.release();
+      else lock = value;
+    }).catch((error) => console.warn('The screen may lock while recording.', error.name));
+    return () => { ended = true; lock?.release(); };
+  }, [mode, hidden]);
+
   useEffect(() => {
     if (!unsaved) return;
     const beforeUnload = (event) => { event.preventDefault(); event.returnValue = ''; };
@@ -458,7 +471,8 @@ export default function Record() {
         await persistDraft({ pending: { ...pending } });
       }
       if (!mountedRef.current) return;
-      const saved = await api.completeActivity(pending.id);
+      const saved = await api.completeActivity(
+        pending.id, new Date(pending.points[pending.points.length - 1].recordedAt));
       await deleteRecording(user.userId, draftRef.current.clientActivityId);
       draftRef.current = null;
       unlockRecording();
@@ -621,7 +635,7 @@ export default function Record() {
       </section>}
       {rulesError && <div className="notice">{rulesError} <button className="ghost" onClick={() => setRulesVersion((v) => v + 1)}>Retry rules</button></div>}
       {mode === 'live' && vehicleWarn && <div className="notice" role="status">
-        Vehicle-like speed detected. The server may exclude the vehicle portion and keep only the earlier walk or run.
+        Vehicle-like speed detected. The server excludes vehicle travel and keeps only your longest walk or run portion.
       </div>}
       {err && <div className="notice error" role="alert">{err}</div>}
 

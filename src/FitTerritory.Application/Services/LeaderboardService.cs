@@ -1,6 +1,7 @@
 using FitTerritory.Application.Dtos.Leaderboards;
 using FitTerritory.Application.Interfaces;
 using FitTerritory.Domain.Entities;
+using FitTerritory.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace FitTerritory.Application.Services;
@@ -26,26 +27,41 @@ public class LeaderboardService : ILeaderboardService
                 .Select(u => u.City)
                 .FirstOrDefaultAsync();
         }
-        bool cityScope = scope == "city" && !string.IsNullOrWhiteSpace(city);
+        bool cityScope = scope == "city";
+        city = city?.Trim();
+        // No city to rank: say so instead of silently showing global results.
+        if (cityScope && string.IsNullOrEmpty(city))
+            return new LeaderboardResult(metric, "city", null, new List<LeaderboardEntry>());
 
         IQueryable<User> users = _db.Users;
-        if (cityScope) users = users.Where(u => u.City == city);
+        if (cityScope)
+        {
+            var cityKey = city!.ToLowerInvariant();
+            users = users.Where(u => u.City != null && u.City.ToLower() == cityKey);
+        }
 
         List<(Guid Id, string Username, string? City, double Value)> rows;
 
         switch (metric)
         {
             case "distance":
+                // Rejected activities keep their distance for the receipt; never rank it.
+                // Totals are grouped once, not looked up separately for every user.
+                var totals = _db.Activities
+                    .Where(a => a.Status == ActivityStatus.Completed)
+                    .GroupBy(a => a.UserId)
+                    .Select(g => new { UserId = g.Key, Meters = g.Sum(a => a.DistanceMeters) });
                 var dq = from u in users
-                         join a in _db.Activities on u.Id equals a.UserId into ga
+                         join t in totals on u.Id equals t.UserId into ut
+                         from t in ut.DefaultIfEmpty()
                          select new
                          {
                              u.Id,
                              u.Username,
                              u.City,
-                             Value = ga.Sum(x => (double?)x.DistanceMeters) ?? 0
+                             Value = (double?)t.Meters ?? 0
                          };
-                rows = (await dq.OrderByDescending(x => x.Value).Take(limit).ToListAsync())
+                rows = (await dq.OrderByDescending(x => x.Value).ThenBy(x => x.Username).Take(limit).ToListAsync())
                     .Select(x => (x.Id, x.Username, (string?)x.City, Math.Round(x.Value / 1000.0, 2)))
                     .ToList();
                 break;
@@ -60,7 +76,7 @@ public class LeaderboardService : ILeaderboardService
                              u.City,
                              Value = (double)gt.Count()
                          };
-                rows = (await bq.OrderByDescending(x => x.Value).Take(limit).ToListAsync())
+                rows = (await bq.OrderByDescending(x => x.Value).ThenBy(x => x.Username).Take(limit).ToListAsync())
                     .Select(x => (x.Id, x.Username, (string?)x.City, x.Value))
                     .ToList();
                 break;
@@ -74,7 +90,7 @@ public class LeaderboardService : ILeaderboardService
                     u.City,
                     Value = (double)u.TotalPoints
                 });
-                rows = (await pq.OrderByDescending(x => x.Value).Take(limit).ToListAsync())
+                rows = (await pq.OrderByDescending(x => x.Value).ThenBy(x => x.Username).Take(limit).ToListAsync())
                     .Select(x => (x.Id, x.Username, (string?)x.City, x.Value))
                     .ToList();
                 break;

@@ -35,7 +35,7 @@ public class ActivityService : IActivityService
     public async Task<Guid> StartAsync(Guid userId, StartActivityRequest request)
     {
         if (request.ClientActivityId == Guid.Empty || !Enum.IsDefined(request.ActivityType))
-            throw new InvalidOperationException("A valid activity type and non-empty client activity ID are required.");
+            throw new AppException("A valid activity type and non-empty client activity ID are required.");
 
         var activityId = request.ClientActivityId ?? Guid.NewGuid();
         await using var transaction = await _db.BeginTransactionAsync();
@@ -44,7 +44,7 @@ public class ActivityService : IActivityService
         if (existing != null)
         {
             if (existing.UserId != userId)
-                throw new InvalidOperationException("Client activity ID is unavailable.");
+                throw new AppException("Client activity ID is unavailable.");
             await transaction.CommitAsync();
             return existing.Id;
         }
@@ -70,22 +70,31 @@ public class ActivityService : IActivityService
         await _db.LockActivityAsync(activityId);
         var activity = await _db.Activities
             .FirstOrDefaultAsync(a => a.Id == activityId && a.UserId == userId)
-            ?? throw new InvalidOperationException("Activity not found.");
+            ?? throw new AppException("Activity not found.");
 
         if (activity.Status != ActivityStatus.Recording)
-            throw new InvalidOperationException("Activity is not recording.");
+            throw new AppException("Activity is not recording.");
 
         if (request.Points is null || request.Points.Count == 0)
-            throw new InvalidOperationException("At least one GPS point is required.");
+            throw new AppException("At least one GPS point is required.");
 
         if (request.Points.Any(p =>
             !double.IsFinite(p.Lat) || !double.IsFinite(p.Lng) ||
             p.Lat < -90 || p.Lat > 90 || p.Lng < -180 || p.Lng > 180 ||
             !double.IsFinite(p.Accuracy) || !double.IsFinite(p.Speed)))
-            throw new InvalidOperationException("GPS coordinates are invalid.");
+            throw new AppException("GPS coordinates are invalid.");
+
+        // Tolerate a wrong phone clock, but not recordings from the future.
+        var latest = DateTime.UtcNow.AddDays(1);
+        if (request.Points.Any(p => ToUtc(p.RecordedAt) > latest))
+            throw new AppException("GPS timestamps are in the future. Check your device clock.");
 
         if (!_cfg.AllowMockActivities && request.Points.Any(p => p.IsMock))
-            throw new InvalidOperationException("Mock activities are disabled on this server.");
+            throw new AppException("Mock activities are disabled on this server.");
+
+        int stored = replace ? 0 : await _db.ActivityPoints.CountAsync(p => p.ActivityId == activity.Id);
+        if (stored + request.Points.Count > _cfg.MaxPointsPerActivity)
+            throw new AppException($"An activity can have at most {_cfg.MaxPointsPerActivity} GPS points.");
 
         // PUT replaces the final batch so retrying a lost upload response cannot append it twice.
         if (replace)
@@ -112,13 +121,15 @@ public class ActivityService : IActivityService
         await transaction.CommitAsync();
     }
 
-    public async Task<CompleteActivityResponse> CompleteAsync(Guid userId, Guid activityId)
+    public async Task<CompleteActivityResponse> CompleteAsync(
+        Guid userId, Guid activityId, int utcOffsetMinutes = 0)
     {
+        LocalDay.ValidateOffset(utcOffsetMinutes);
         await using var transaction = await _db.BeginTransactionAsync();
         await _db.LockActivityAsync(activityId);
         var activity = await _db.Activities
             .FirstOrDefaultAsync(a => a.Id == activityId && a.UserId == userId)
-            ?? throw new InvalidOperationException("Activity not found.");
+            ?? throw new AppException("Activity not found.");
 
         if (activity.Status is ActivityStatus.Completed or ActivityStatus.Rejected)
         {
@@ -132,8 +143,6 @@ public class ActivityService : IActivityService
             return replay;
         }
 
-        await _db.LockTerritoryClaimsAsync();
-
         var rawPoints = await _db.ActivityPoints
             .Where(p => p.ActivityId == activity.Id)
             .OrderBy(p => p.RecordedAt)
@@ -143,22 +152,37 @@ public class ActivityService : IActivityService
         // Backstop GPS cleaning (client already smooths, this catches the rest).
         var points = CleanPoints(rawPoints);
 
-        // Anti-cheat: keep the walk/run portion and trim any vehicle tail (e.g.
-        // the user forgot to stop the timer and biked home). Foot movement — walk
-        // or run, or a mix of both — is kept; sustained vehicle speed is dropped.
-        points = TrimVehicleTail(points, out double trimmedMeters, out bool wasTrimmed);
+        // Anti-cheat: keep the longest walk/run portion and drop vehicle travel
+        // (e.g. the user forgot to stop the timer and biked home). Foot movement —
+        // walk or run, or a mix of both — is kept.
+        double trimmedMeters = 0;
+        if (!IsPermittedMock(points))
+            points = VehicleTrimmer.KeepLongestFootPortion(points, _cfg,
+                (a, b) => _geo.Haversine(a.Latitude, a.Longitude, b.Latitude, b.Longitude),
+                out trimmedMeters);
 
-        activity.EndTime = DateTime.UtcNow;
+        // The activity happened when it was recorded, not when it was uploaded.
+        var now = DateTime.UtcNow;
+        activity.EndTime = now;
+        if (points.Count >= 2)
+        {
+            activity.StartTime = points[0].RecordedAt;
+            activity.EndTime = points[^1].RecordedAt < now ? points[^1].RecordedAt : now;
+        }
         activity.RouteLine = _geo.BuildLineString(points);
         activity.DistanceMeters = _geo.TotalDistanceMeters(points);
-        // Duration comes from the GPS timestamps (offline-first: points may be
-        // uploaded well after recording, so server start/end time is unreliable).
         activity.DurationSeconds = ComputeDurationSeconds(points, activity.StartTime, activity.EndTime.Value);
         activity.IsClosedRoute = IsClosedLoop(points, activity.DistanceMeters, activity.DurationSeconds);
 
-        string? note = wasTrimmed
-            ? $"About {trimmedMeters / 1000.0:F2} km looked like vehicle travel and wasn't counted — only your walk/run earns a base."
+        string? note = trimmedMeters > 0
+            ? $"Part of this route looked like vehicle travel, so {trimmedMeters / 1000.0:F2} km wasn't counted — only your longest walk/run portion earns a base."
             : null;
+
+        // Resolved before the shared lock: a slow lookup must not block other users.
+        bool canClaim = activity.DistanceMeters >= _cfg.MinClaimDistanceMeters;
+        string? city = canClaim ? await _territories.ResolveCityAsync(points) : null;
+
+        await _db.LockTerritoryClaimsAsync();
 
         // Mock points are exempt only on an explicitly opted-in development server.
         var user = await _db.Users.FindAsync(userId);
@@ -166,7 +190,8 @@ public class ActivityService : IActivityService
             ? "Mock activities are disabled on this server."
             : points.Count < 2 || activity.DistanceMeters <= 0
             ? "No usable walking route was recorded. This activity earned no points or territory."
-            : CheckSpeed(points, activity.DistanceMeters, activity.DurationSeconds);
+            : CheckSpeed(points, activity.DistanceMeters, activity.DurationSeconds)
+                ?? await CheckRecordingTimeAsync(activity, points, now);
         if (reject != null)
         {
             activity.Status = ActivityStatus.Rejected;
@@ -184,16 +209,16 @@ public class ActivityService : IActivityService
 
         // Open walks claim a ribbon; genuine loops also fill the enclosed area.
         TerritoryResult? territory = null;
-        if (activity.DistanceMeters >= _cfg.MinClaimDistanceMeters)
+        if (canClaim)
         {
-            territory = await _territories.ProcessLoopAsync(activity, points);
+            territory = await _territories.ProcessLoopAsync(activity, points, city);
             if (territory != null)
                 earned += territory.BonusPoints;
         }
 
         if (territory == null)
         {
-            var reason = activity.DistanceMeters < _cfg.MinClaimDistanceMeters
+            var reason = !canClaim
                 ? $"No territory claimed: the accepted distance is below the {_cfg.MinClaimDistanceMeters:0.##} m minimum. Open routes count too; a loop is not required."
                 : "No territory claimed: a usable territory could not be formed from the accepted route.";
             note = string.IsNullOrEmpty(note) ? reason : $"{note} {reason}";
@@ -202,7 +227,9 @@ public class ActivityService : IActivityService
         if (user != null)
         {
             user.TotalPoints += earned;
-            UpdateStreak(user, DateOnly.FromDateTime(activity.EndTime.Value));
+            (user.StreakCount, user.LastActivityDate) = LocalDay.Advance(
+                user.StreakCount, user.LastActivityDate,
+                LocalDay.Of(activity.EndTime.Value, utcOffsetMinutes));
         }
 
         activity.Status = ActivityStatus.Completed;
@@ -217,7 +244,7 @@ public class ActivityService : IActivityService
     public async Task<ActivitySummaryResponse> GetSummaryAsync(Guid userId, DateTimeOffset from, DateTimeOffset to)
     {
         if (to <= from || (to - from).TotalHours > 26)
-            throw new InvalidOperationException("Choose a valid day interval of no more than 26 hours.");
+            throw new AppException("Choose a valid day interval of no more than 26 hours.");
 
         var start = from.UtcDateTime;
         var end = to.UtcDateTime;
@@ -235,7 +262,7 @@ public class ActivityService : IActivityService
 
     public async Task<IReadOnlyList<ActivityHistoryItem>> GetMineAsync(Guid userId, int limit = 50)
     {
-        if (limit <= 0) limit = 50;
+        limit = limit <= 0 ? 50 : Math.Min(limit, 100);
 
         var activities = await _db.Activities
             .Where(a => a.UserId == userId && a.Status == ActivityStatus.Completed)
@@ -275,7 +302,7 @@ public class ActivityService : IActivityService
     // last kept point). Only explicitly permitted developer walks bypass cleaning.
     private List<ActivityPoint> CleanPoints(List<ActivityPoint> points)
     {
-        if (_cfg.AllowMockActivities && points.All(p => p.IsMock)) return points;
+        if (IsPermittedMock(points)) return points;
 
         var kept = new List<ActivityPoint>();
         ActivityPoint? last = null;
@@ -301,72 +328,12 @@ public class ActivityService : IActivityService
         return kept;
     }
 
-    // Anti-cheat trim: separate the human (walk/run) portion of a route from a
-    // vehicle tail. Real feet — walking or running or a mix — never sustain more
-    // than VehicleSpeedMps; if the user rides a bike/car (often because they
-    // forgot to stop the timer), the ride is cut off and only the foot portion
-    // before it is kept. Uses a rolling time window so a single GPS spike or a
-    // brief downhill sprint is forgiven. Mock (Draw) walks are never trimmed.
-    private List<ActivityPoint> TrimVehicleTail(
-        List<ActivityPoint> pts, out double trimmedMeters, out bool trimmed)
-    {
-        trimmedMeters = 0;
-        trimmed = false;
-        if (pts.Count < 4 || (_cfg.AllowMockActivities && pts.All(p => p.IsMock))) return pts;
-
-        double ceiling = _cfg.VehicleSpeedMps;
-        double window = _cfg.SpeedWindowSeconds;
-        int n = pts.Count;
-
-        int onset = -1;
-        for (int i = 1; i < n; i++)
-        {
-            // Grow a trailing window of ~SpeedWindowSeconds ending at point i.
-            int j = i;
-            while (j > 0 && (pts[i].RecordedAt - pts[j - 1].RecordedAt).TotalSeconds <= window)
-                j--;
-
-            double dt = (pts[i].RecordedAt - pts[j].RecordedAt).TotalSeconds;
-            if (dt < 5) continue; // too short a window to judge speed reliably
-
-            double windowSpeed = PathDistance(pts, j, i) / dt;
-            if (windowSpeed <= ceiling) continue;
-
-            // Confirm it's a sustained ride, not a momentary blip: the remainder
-            // of the route from the window start must average vehicle-ish speed.
-            double remDt = (pts[n - 1].RecordedAt - pts[j].RecordedAt).TotalSeconds;
-            if (remDt <= 0) continue;
-            double remSpeed = PathDistance(pts, j, n - 1) / remDt;
-            if (remSpeed <= ceiling * 0.6) continue;
-
-            onset = j; // window start = last foot position before the ride
-            break;
-        }
-
-        if (onset < 0) return pts;
-
-        trimmedMeters = PathDistance(pts, onset, n - 1);
-        var kept = pts.Take(onset + 1).ToList();
-        trimmed = true;
-        return kept;
-    }
-
-    // Cumulative great-circle distance (m) along points[from..to] inclusive.
-    private double PathDistance(IReadOnlyList<ActivityPoint> pts, int from, int to)
-    {
-        double d = 0;
-        for (int i = from + 1; i <= to; i++)
-            d += _geo.Haversine(pts[i - 1].Latitude, pts[i - 1].Longitude, pts[i].Latitude, pts[i].Longitude);
-        return d;
-    }
-
     // Returns a rejection reason if the average speed is implausibly fast for
     // walking/running (i.e. cycling or driving), or null if the activity is valid.
     private string? CheckSpeed(IReadOnlyList<ActivityPoint> points, double distance, int duration)
     {
         if (points.Count == 0) return null;
-        // Exempt developer test walks drawn on the map (all points flagged mock).
-        if (_cfg.AllowMockActivities && points.All(p => p.IsMock)) return null;
+        if (IsPermittedMock(points)) return null;
         if (duration <= 0 || distance <= 0) return null;
 
         double avgSpeed = distance / duration; // m/s
@@ -376,6 +343,31 @@ public class ActivityService : IActivityService
 
         return null;
     }
+
+    // Nobody records two activities at once, so an overlapping recording is the
+    // same outing submitted again. Very old recordings are refused as well.
+    private async Task<string?> CheckRecordingTimeAsync(
+        Activity activity, IReadOnlyList<ActivityPoint> points, DateTime now)
+    {
+        if (IsPermittedMock(points)) return null;
+
+        var start = activity.StartTime;
+        var end = points[^1].RecordedAt;
+        if (start < now.AddDays(-_cfg.MaxActivityAgeDays))
+            return $"This recording is more than {_cfg.MaxActivityAgeDays} days old and can no longer be counted.";
+
+        bool overlaps = await _db.Activities.AnyAsync(a =>
+            a.UserId == activity.UserId && a.Id != activity.Id &&
+            a.Status == ActivityStatus.Completed &&
+            a.StartTime < end && a.EndTime > start);
+        return overlaps
+            ? "This recording overlaps an activity you already saved, so it was not counted again."
+            : null;
+    }
+
+    // Developer test walks drawn on the map (all points flagged mock).
+    private bool IsPermittedMock(IReadOnlyList<ActivityPoint> points) =>
+        _cfg.AllowMockActivities && points.All(p => p.IsMock);
 
     // Prefer the span of recorded GPS timestamps; fall back to server times.
     private static int ComputeDurationSeconds(
@@ -400,16 +392,6 @@ public class ActivityService : IActivityService
             points[^1].Latitude, points[^1].Longitude);
 
         return gap <= _cfg.ClosureThresholdMeters;
-    }
-
-    private static void UpdateStreak(User user, DateOnly today)
-    {
-        if (user.LastActivityDate == today) return;
-
-        user.StreakCount = user.LastActivityDate == today.AddDays(-1)
-            ? user.StreakCount + 1
-            : 1;
-        user.LastActivityDate = today;
     }
 
     // Npgsql 'timestamp with time zone' requires DateTime.Kind == Utc.

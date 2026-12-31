@@ -36,7 +36,7 @@ export default function Register() {
 
         <label className="stack" style={{ gap: 6 }}>
           <span className="muted">Username</span>
-          <input value={username} onChange={(e) => setUsername(e.target.value)} required />
+          <input value={username} onChange={(e) => setUsername(e.target.value)} required minLength={2} maxLength={40} />
         </label>
 
         <label className="stack" style={{ gap: 6 }}>
@@ -46,12 +46,13 @@ export default function Register() {
 
         <label className="stack" style={{ gap: 6 }}>
           <span className="muted">Password</span>
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} />
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} maxLength={72} autoComplete="new-password" />
+          <span className="muted">At least 8 characters.</span>
         </label>
 
         <label className="stack" style={{ gap: 6 }}>
           <span className="muted">City <span style={{ opacity: .6 }}>(optional)</span></span>
-          <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="Hyderabad" />
+          <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="Hyderabad" maxLength={100} />
         </label>
 
         {err && <div className="error">{err}</div>}

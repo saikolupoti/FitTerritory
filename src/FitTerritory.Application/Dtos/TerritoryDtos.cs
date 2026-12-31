@@ -2,7 +2,7 @@ namespace FitTerritory.Application.Dtos.Territories;
 
 // Result of processing a completed loop into a territory (Phase 2: always "Created").
 public record TerritoryResult(
-    string Action,          // "Created" | "Captured" | "Defended"
+    string Action,          // "Created" | "Captured" | "Defended" | "Shared"
     Guid TerritoryId,
     string TerritoryName,
     double AreaSqM,
@@ -24,12 +24,14 @@ public record TerritorySummary(
     DateTime CapturedAt,
     int CaptureCount,
     // Outer ring of the base polygon as [lng, lat] pairs (SRID 4326) for map rendering.
-    IReadOnlyList<double[]> Boundary);
+    IReadOnlyList<double[]> Boundary,
+    // Inner rings: ground inside the boundary that is not part of this base.
+    IReadOnlyList<IReadOnlyList<double[]>> Holes);
 
 // One entry in a base's ownership timeline.
 public record CaptureHistoryItem(
     Guid Id,
-    string Action,              // "Created" | "Captured" | "Defended"
+    string Action,              // "Created" | "Captured" | "Defended" | "Shared" | "Split"
     string? PreviousOwnerUsername,
     string NewOwnerUsername,
     double OverlapPercentage,

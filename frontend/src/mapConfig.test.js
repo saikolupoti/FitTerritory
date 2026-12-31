@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { basemapStyle, applyBasemap, OSM_STYLE } from './mapConfig.js';
+import { basemapStyle, applyBasemap, OSM_STYLE, territoriesToGeoJSON } from './mapConfig.js';
 
 // Validate against the style specification already installed with MapLibre.
 const require = createRequire(import.meta.url);
@@ -71,4 +71,13 @@ test('incomplete map loading cannot leave a partially updated theme', (t) => {
   assert.match(warning.mock.calls[0].arguments[0], /not ready/);
   applyBasemap(null);
   assert.equal(warning.mock.calls.length, 1);
+});
+
+test('ground captured out of the middle of a base is drawn as a hole', () => {
+  const boundary = [[0, 0], [4, 0], [4, 4], [0, 4], [0, 0]];
+  const hole = [[1, 1], [2, 1], [2, 2], [1, 2], [1, 1]];
+  const base = { id: 'a', name: 'Base', ownerUserId: 'me', boundary };
+  const rings = (value) => territoriesToGeoJSON([value], 'me').features[0].geometry.coordinates;
+  assert.deepEqual(rings({ ...base, holes: [hole] }), [boundary, hole]);
+  assert.deepEqual(rings(base), [boundary]);
 });

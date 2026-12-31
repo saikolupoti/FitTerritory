@@ -112,7 +112,7 @@ export function territoriesToGeoJSON(list, myUserId) {
           owner: t.ownerUsername || 'Unknown',
           mine: t.ownerUserId === myUserId,
         },
-        geometry: { type: 'Polygon', coordinates: [t.boundary] },
+        geometry: { type: 'Polygon', coordinates: [t.boundary, ...(t.holes || [])] },
       })),
   };
 }

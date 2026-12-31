@@ -182,7 +182,7 @@ export default function MapView() {
         <div className="panel stack center map-empty">
           <Icon name="map" size={28} />
           <b>No nearby bases yet</b>
-          <span className="muted">Record a closed-loop walk or run to claim your first territory.</span>
+          <span className="muted">Record a walk or run to claim your first territory. Open routes count too.</span>
         </div>
       )}
 

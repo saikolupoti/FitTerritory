@@ -4,6 +4,7 @@ using FitTerritory.Application.Common;
 using FitTerritory.Api.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 
 namespace FitTerritory.Api.Controllers;
@@ -11,8 +12,11 @@ namespace FitTerritory.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/activities")]
+[EnableRateLimiting(RateLimits.Activities)]
 public class ActivitiesController : ControllerBase
 {
+    private const long MaxUploadBytes = 12 * 1024 * 1024; // ~50,000 points
+
     private readonly IActivityService _activities;
     private readonly ActivitySettings _settings;
 
@@ -44,6 +48,7 @@ public class ActivitiesController : ControllerBase
     }
 
     [HttpPost("{id:guid}/points")]
+    [RequestSizeLimit(MaxUploadBytes)]
     public async Task<IActionResult> UploadPoints(Guid id, UploadPointsRequest request)
     {
         await _activities.AddPointsAsync(User.GetUserId(), id, request);
@@ -51,6 +56,7 @@ public class ActivitiesController : ControllerBase
     }
 
     [HttpPut("{id:guid}/points")]
+    [RequestSizeLimit(MaxUploadBytes)]
     public async Task<IActionResult> ReplacePoints(Guid id, UploadPointsRequest request)
     {
         await _activities.AddPointsAsync(User.GetUserId(), id, request, replace: true);
@@ -58,8 +64,8 @@ public class ActivitiesController : ControllerBase
     }
 
     [HttpPost("{id:guid}/complete")]
-    public async Task<IActionResult> Complete(Guid id)
-        => Ok(await _activities.CompleteAsync(User.GetUserId(), id));
+    public async Task<IActionResult> Complete(Guid id, [FromQuery] int utcOffsetMinutes = 0)
+        => Ok(await _activities.CompleteAsync(User.GetUserId(), id, utcOffsetMinutes));
 
     [HttpGet("mine")]
     public async Task<IActionResult> Mine([FromQuery] int limit = 50)

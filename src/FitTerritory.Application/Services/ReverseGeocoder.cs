@@ -7,7 +7,7 @@ namespace FitTerritory.Application.Services;
 
 /// <summary>
 /// Free reverse geocoding via OpenStreetMap Nominatim (no API key, no cost).
-/// Results are cached per ~1km cell and failures fall back to null so a walk is
+/// Answers are cached per ~1km cell and failures fall back to null so a walk is
 /// never blocked by geocoding. Respect Nominatim usage policy: low volume + a
 /// descriptive User-Agent (configured where the HttpClient is registered).
 /// </summary>
@@ -35,7 +35,7 @@ public class ReverseGeocoder : IReverseGeocoder
                 $"&lon={lng.ToString(CultureInfo.InvariantCulture)}";
 
             using var resp = await _http.GetAsync(url, ct);
-            if (!resp.IsSuccessStatusCode) return Store(key, null);
+            if (!resp.IsSuccessStatusCode) return null;
 
             await using var stream = await resp.Content.ReadAsStreamAsync(ct);
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
@@ -55,7 +55,8 @@ public class ReverseGeocoder : IReverseGeocoder
         }
         catch
         {
-            return Store(key, null);
+            // Not cached: a brief outage must not hide this area's city for good.
+            return null;
         }
     }
 

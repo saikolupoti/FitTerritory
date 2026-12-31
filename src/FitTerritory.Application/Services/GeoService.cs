@@ -246,8 +246,14 @@ public class GeoService : IGeoService
     // a − b, returning the largest resulting polygon (repairs invalid geometry). Null if empty.
     public Polygon? SafeDifference(Geometry a, Geometry b)
     {
-        try { return ExtractLargestPolygon(a.Difference(b)); }
-        catch { return ExtractLargestPolygon(a.Buffer(0).Difference(b.Buffer(0))); }
+        return DifferenceParts(a, b).FirstOrDefault();
+    }
+
+    // Every polygon left after a − b, largest first (repairs invalid geometry).
+    public IReadOnlyList<Polygon> DifferenceParts(Geometry a, Geometry b)
+    {
+        try { return Polygons(a.Difference(b)); }
+        catch { return Polygons(a.Buffer(0).Difference(b.Buffer(0))); }
     }
 
     // Union of many geometries, returning the largest resulting polygon. Null if empty.
@@ -306,17 +312,17 @@ public class GeoService : IGeoService
 
     private Polygon? ExtractLargestPolygon(Geometry geometry)
     {
-        return geometry switch
-        {
-            Polygon p when !p.IsEmpty => Normalize(p),
-            MultiPolygon mp when mp.NumGeometries > 0 =>
-                Normalize((Polygon)Enumerable.Range(0, mp.NumGeometries)
-                    .Select(i => mp.GetGeometryN(i))
-                    .OrderByDescending(g => g.Area)
-                    .First()),
-            _ => null
-        };
+        return Polygons(geometry).FirstOrDefault();
     }
+
+    // All non-empty polygons in any geometry (including mixed collections), largest first.
+    private List<Polygon> Polygons(Geometry geometry) =>
+        NetTopologySuite.Geometries.Utilities.PolygonExtracter.GetPolygons(geometry)
+            .OfType<Polygon>()
+            .Where(p => !p.IsEmpty)
+            .OrderByDescending(p => p.Area)
+            .Select(Normalize)
+            .ToList();
 
     private Polygon Normalize(Polygon polygon)
     {

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---------- 1. Build the React web app ----------
-FROM node:20-alpine AS frontend
+FROM node:24-alpine AS frontend
 WORKDIR /fe
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
@@ -29,6 +29,9 @@ ENV ASPNETCORE_ENVIRONMENT=Production
 # watcher as a belt-and-suspenders fallback for any other file watching.
 ENV DOTNET_hostBuilder__reloadConfigOnChange=false
 ENV DOTNET_USE_POLLING_FILE_WATCHER=true
+# Behind the platform's proxy, take the client IP from X-Forwarded-For so login
+# rate limits apply per visitor. Unset this if the container is exposed directly.
+ENV ASPNETCORE_FORWARDEDHEADERS_ENABLED=true
 # Render (and most PaaS) inject the listening port via $PORT; Program.cs honors it.
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "FitTerritory.Api.dll"]

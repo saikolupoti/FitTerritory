@@ -5,8 +5,14 @@ namespace FitTerritory.Application.Interfaces;
 
 public interface ITerritoryService
 {
-    // Create (Phase 2) or later capture a territory from a completed valid loop.
-    Task<TerritoryResult?> ProcessLoopAsync(Activity activity, IReadOnlyList<ActivityPoint> points);
+    // City the route is in, or null. Calls an external service, so resolve it
+    // before taking the shared territory lock.
+    Task<string?> ResolveCityAsync(IReadOnlyList<ActivityPoint> points);
+
+    // Create, extend, share or capture territory from a completed valid route.
+    // The caller must hold the shared territory lock.
+    Task<TerritoryResult?> ProcessLoopAsync(
+        Activity activity, IReadOnlyList<ActivityPoint> points, string? city);
 
     Task<IReadOnlyList<TerritorySummary>> GetMineAsync(Guid userId);
     Task<IReadOnlyList<TerritorySummary>> GetNearbyAsync(double lat, double lng, double radiusMeters);

@@ -64,7 +64,9 @@ export default function Leaderboard({ embedded = false }) {
       {data && data.metric === metric && data.scope === scope && !loading && (
         <div className="stack">
           {data.city && <div className="muted">City: {data.city}</div>}
-          {data.entries.length === 0 && <div className="panel center muted">No entries yet.</div>}
+          {data.entries.length === 0 && <div className="panel center muted">
+            {scope === 'city' && !data.city ? 'Set your city in Profile to see its leaderboard.' : 'No entries yet.'}
+          </div>}
           {data.entries.map((e) => {
             const isMe = e.userId === user?.userId;
             const rankClass = e.rank <= 3 ? `rank g${e.rank}` : 'rank';

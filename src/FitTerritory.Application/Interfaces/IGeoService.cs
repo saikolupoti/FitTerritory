@@ -36,6 +36,9 @@ public interface IGeoService
     // a − b as the largest resulting polygon (repairs invalid input); null if empty.
     Polygon? SafeDifference(Geometry a, Geometry b);
 
+    // Every polygon left after a − b, largest first; empty when b covers a.
+    IReadOnlyList<Polygon> DifferenceParts(Geometry a, Geometry b);
+
     // Union of many geometries as the largest resulting polygon; null if empty.
     Polygon? SafeUnion(IEnumerable<Geometry> geometries);
 }

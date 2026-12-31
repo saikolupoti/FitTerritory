@@ -22,16 +22,25 @@ public class ActivitySettings
 
     // Anti-cheat vehicle detection. A human on foot (walk OR run) never sustains
     // more than the run ceiling; above it means a bike/car. We keep the foot part
-    // of a route and trim the vehicle tail (e.g. the user forgot to stop the timer
+    // of a route and trim any vehicle travel (e.g. the user forgot to stop the timer
     // and rode home). VehicleSpeedMps is the sustained ceiling; SpeedWindowSeconds
     // is the rolling window used so a single GPS spike or a short downhill sprint
     // is forgiven. ~6.5 m/s ≈ 23 km/h — just above elite running.
     public double VehicleSpeedMps { get; set; } = 6.5;
     public double SpeedWindowSeconds { get; set; } = 25;
 
+    // A fast stretch at least this long is a ride, even if the user walks afterwards.
+    public double VehicleMinSeconds { get; set; } = 60;
+
     // Server-side GPS cleaning: drop readings whose reported accuracy is worse
     // than this (m), and drop teleport outliers implying speed above the jump
     // limit (m/s). Mock (Draw) points are never cleaned.
     public double MaxAccuracyMeters { get; set; } = 40;
     public double MaxJumpSpeedMps { get; set; } = 12;
+
+    // Upper bound on stored points per activity (a marathon needs ~15,000).
+    public int MaxPointsPerActivity { get; set; } = 50_000;
+
+    // Oldest recording that can still be saved, e.g. a recovered local draft.
+    public int MaxActivityAgeDays { get; set; } = 30;
 }

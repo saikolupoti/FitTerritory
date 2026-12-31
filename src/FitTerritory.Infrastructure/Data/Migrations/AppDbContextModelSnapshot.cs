@@ -69,7 +69,9 @@ namespace FitTerritory.Infrastructure.Data.Migrations
 
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("RouteLine"), "gist");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("UserId", "Status");
+
+                    NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("UserId", "Status"), new[] { "DistanceMeters" });
 
                     b.ToTable("Activities");
                 });

@@ -49,11 +49,16 @@ function safeParse(t) {
   try { return JSON.parse(t); } catch { return t; }
 }
 
+// Minutes east of UTC on this device, so the server can use the local calendar day.
+export function utcOffsetMinutes(date = new Date()) {
+  return -date.getTimezoneOffset();
+}
+
 export const api = {
   // ---- Auth ----
   register: (payload) => request('/auth/register', { method: 'POST', body: payload, auth: false }),
   login: (payload) => request('/auth/login', { method: 'POST', body: payload, auth: false }),
-  me: () => request('/auth/me'),
+  me: () => request(`/auth/me?utcOffsetMinutes=${utcOffsetMinutes()}`),
   updateProfile: (payload) => request('/auth/profile', { method: 'PUT', body: payload }),
 
   // ---- Activities ----
@@ -66,8 +71,8 @@ export const api = {
     request(`/activities/${activityId}/points`, { method: 'POST', body: { points } }),
   replacePoints: (activityId, points) =>
     request(`/activities/${activityId}/points`, { method: 'PUT', body: { points } }),
-  completeActivity: (activityId) =>
-    request(`/activities/${activityId}/complete`, { method: 'POST' }),
+  completeActivity: (activityId, recordedAt) =>
+    request(`/activities/${activityId}/complete?utcOffsetMinutes=${utcOffsetMinutes(recordedAt)}`, { method: 'POST' }),
   myActivities: (limit = 50) => request(`/activities/mine?limit=${limit}`),
 
   // ---- Territories ----

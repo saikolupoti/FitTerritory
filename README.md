@@ -1,11 +1,11 @@
 # FitTerritory
 
-A location-based fitness game: walk/run a closed loop → it becomes an ownable **Territory (Base)**.
-Others running a matching loop **capture** it → the previous owner is notified. Points, streaks and
-leaderboards reward consistency, not just distance.
+A location-based fitness game: walk or run anywhere and the ground you cover becomes an ownable
+**Territory (Base)**. Others who walk over it **capture** it, and the previous owner is alerted.
+Points, streaks and leaderboards reward consistency, not just distance.
 
-> **Status:** Phase 1 — fitness tracker backend (auth + activity tracking + loop detection).
-> Territory capture, leaderboards, and notifications come in later phases.
+> **New here? Read [ONBOARDING.md](ONBOARDING.md)** for the architecture, game rules, API,
+> tests, deployment and open work.
 
 ## Tech stack (100% free tier)
 
@@ -15,7 +15,7 @@ leaderboards reward consistency, not just distance.
 | Data access      | EF Core + Npgsql + NetTopologySuite                |
 | Database         | PostgreSQL + PostGIS (local, or Supabase/Neon free)|
 | Auth             | JWT bearer                                          |
-| Mobile (later)   | Flutter + MapLibre + OpenStreetMap                  |
+| Web app          | React + Vite + MapLibre + OpenStreetMap             |
 | Push (later)     | Firebase Cloud Messaging                            |
 | Cache (later)    | Redis (Upstash free)                                |
 
@@ -27,6 +27,8 @@ src/
 ├── FitTerritory.Application      # Services, DTOs, interfaces (business logic)
 ├── FitTerritory.Infrastructure   # EF Core DbContext, migrations, PostGIS
 └── FitTerritory.Api              # Controllers, DI, auth, entry point
+tests/FitTerritory.Tests          # Rule tests and API tests
+frontend/                         # React web app
 ```
 
 ## Prerequisites
@@ -47,7 +49,8 @@ or override with an environment variable:
 ConnectionStrings__Default=Host=...;Port=5432;Database=fitterritory;Username=...;Password=...
 ```
 
-Also change `Jwt:Secret` to your own value (min 32 chars) before any real use.
+Development uses a public signing key. Anywhere else, set `Jwt__Secret` to a private random value
+of at least 32 bytes; the API refuses to start without it.
 
 ## Run
 
@@ -55,30 +58,15 @@ Also change `Jwt:Secret` to your own value (min 32 chars) before any real use.
 # from the repository root
 dotnet build
 
-# apply the database schema (creates tables + PostGIS extension)
-dotnet-ef database update -p src/FitTerritory.Infrastructure -s src/FitTerritory.Api
+# start the API (creates and migrates the database automatically)
+dotnet run --project src/FitTerritory.Api --launch-profile http
 
-# start the API
-dotnet run --project src/FitTerritory.Api
+# start the web app in a second terminal
+cd frontend
+npm install
+npm run dev
 ```
 
 Open the OpenAPI document at `/openapi/v1.json` (Development).
 
-## API (Phase 1)
-
-| Method | Route                          | Auth | Purpose                         |
-| ------ | ------------------------------ | ---- | ------------------------------- |
-| POST   | `/api/auth/register`           | —    | Create account, returns JWT     |
-| POST   | `/api/auth/login`              | —    | Login, returns JWT              |
-| PUT    | `/api/auth/device-token`       | JWT  | Save FCM device token           |
-| POST   | `/api/activities/start`        | JWT  | Start an activity               |
-| POST   | `/api/activities/{id}/points`  | JWT  | Upload a batch of GPS points    |
-| POST   | `/api/activities/{id}/complete`| JWT  | Finish → distance + loop detect |
-
-Send the token as `Authorization: Bearer <token>` for protected routes.
-
-## Next phases
-
-- **Phase 2:** loop → polygon → Territory ownership.
-- **Phase 3:** capture, cooldown, points, leaderboards, FCM notifications.
-- **Phase 4:** privacy zones, anti-cheat, offline sync, deployment.
+The full endpoint list is in [ONBOARDING.md](ONBOARDING.md#8-api).

@@ -1,0 +1,108 @@
+using FitTerritory.Application.Common;
+using FitTerritory.Application.Services;
+using FitTerritory.Domain.Entities;
+
+namespace FitTerritory.Tests;
+
+// Pure game rules: no database or server needed.
+public class RuleTests
+{
+    private static readonly DateTime Start = new(2026, 1, 1, 6, 0, 0, DateTimeKind.Utc);
+
+    // Points every 2 s along a line; Longitude holds metres so distance is exact.
+    private static List<ActivityPoint> Route(params (int Seconds, double Speed)[] legs)
+    {
+        double t = 0, x = 0;
+        var points = new List<ActivityPoint> { new() { RecordedAt = Start } };
+        foreach (var (seconds, speed) in legs)
+            for (int s = 0; s < seconds; s += 2)
+            {
+                t += 2; x += 2 * speed;
+                points.Add(new ActivityPoint { RecordedAt = Start.AddSeconds(t), Longitude = x });
+            }
+        return points;
+    }
+
+    private static (double Kept, double Trimmed) Trim(List<ActivityPoint> points)
+    {
+        var kept = VehicleTrimmer.KeepLongestFootPortion(points, new ActivitySettings(),
+            (a, b) => Math.Abs(b.Longitude - a.Longitude), out var trimmed);
+        return (kept[^1].Longitude - kept[0].Longitude, trimmed);
+    }
+
+    [Fact]
+    public void Walking_and_running_are_kept_whole()
+    {
+        var (kept, trimmed) = Trim(Route((600, 1.2), (300, 4)));
+        Assert.Equal(720 + 1200, kept, 6);
+        Assert.Equal(0, trimmed);
+    }
+
+    [Fact]
+    public void A_short_sprint_is_forgiven()
+    {
+        Assert.Equal(0, Trim(Route((600, 1.2), (28, 7.5), (600, 1.2))).Trimmed);
+    }
+
+    [Theory]
+    [InlineData(600, 0)]     // walk, then ride home
+    [InlineData(0, 1800)]    // ride, then walk
+    [InlineData(600, 1800)]  // walk, ride, walk
+    public void A_ride_anywhere_is_dropped_and_the_longest_walk_kept(int before, int after)
+    {
+        var (kept, trimmed) = Trim(Route((before, 1.2), (200, 10), (after, 1.2)));
+        double longestWalk = Math.Max(before, after) * 1.2;
+        Assert.InRange(kept, longestWalk - 40, longestWalk);
+        Assert.True(trimmed >= 2000);
+    }
+
+    [Fact]
+    public void A_ride_hidden_in_a_gps_gap_is_dropped()
+    {
+        var points = Route((300, 1.2));
+        points.Add(new ActivityPoint { RecordedAt = Start.AddSeconds(600), Longitude = 3360 }); // 10 m/s
+        Assert.True(Trim(points).Kept <= 360);
+    }
+
+    [Fact]
+    public void Streak_counts_local_days_and_expires()
+    {
+        const int india = 330;
+        int streak = 0;
+        DateOnly? last = null;
+        foreach (var utc in new[] { "2026-12-07T00:30Z", "2026-12-07T23:30Z", "2026-12-09T00:30Z" }) // 6:00, 5:00, 6:00 IST
+            (streak, last) = LocalDay.Advance(streak, last,
+                LocalDay.Of(DateTimeOffset.Parse(utc).UtcDateTime, india));
+        Assert.Equal(3, streak);
+
+        var day = last!.Value;
+        Assert.Equal((3, day), LocalDay.Advance(3, day, day));             // same day
+        Assert.Equal((3, day), LocalDay.Advance(3, day, day.AddDays(-2))); // late upload
+        Assert.Equal(1, LocalDay.Advance(3, day, day.AddDays(2)).Streak);  // missed a day
+        Assert.Equal(3, LocalDay.Current(3, day, day.AddDays(1)));
+        Assert.Equal(0, LocalDay.Current(3, day, day.AddDays(2)));
+    }
+
+    [Fact]
+    public void Unsafe_signing_keys_are_refused()
+    {
+        void Check(string secret, bool dev) => new JwtSettings { Secret = secret }.EnsureSecure(dev);
+        var published = "dev-only-super-secret-key-change-me-min-32-chars-long-0123456789";
+        Assert.Throws<InvalidOperationException>(() => Check("", true));
+        Assert.Throws<InvalidOperationException>(() => Check("short", false));
+        Assert.Throws<InvalidOperationException>(() => Check(published, false));
+        Check(published, true);
+        Check(new string('x', 32), false);
+    }
+
+    [Fact]
+    public void Difference_returns_every_piece_largest_first()
+    {
+        var geo = new GeoService();
+        var reader = new NetTopologySuite.IO.WKTReader();
+        var strip = reader.Read("POLYGON((0 0, 10 0, 10 1, 0 1, 0 0))");
+        var cut = reader.Read("POLYGON((6 -1, 7 -1, 7 2, 6 2, 6 -1))");
+        Assert.Equal(new[] { 6d, 3d }, geo.DifferenceParts(strip, cut).Select(p => p.Area));
+        Assert.Empty(geo.DifferenceParts(strip, strip));
+    }
+}

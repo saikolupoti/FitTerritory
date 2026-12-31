@@ -58,7 +58,8 @@ public class AppDbContext : DbContext, IAppDbContext
         builder.Entity<Activity>(e =>
         {
             e.HasKey(a => a.Id);
-            e.HasIndex(a => a.UserId);
+            // Finds a user's activities, and totals distance without reading the wide rows.
+            e.HasIndex(a => new { a.UserId, a.Status }).IncludeProperties(a => a.DistanceMeters);
             e.Property(a => a.CompletionReceiptJson).HasColumnType("jsonb");
             // Store the route as a PostGIS geometry with a GiST spatial index.
             e.Property(a => a.RouteLine).HasColumnType("geometry(LineString,4326)");

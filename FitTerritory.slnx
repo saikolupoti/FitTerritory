@@ -5,4 +5,7 @@
     <Project Path="src/FitTerritory.Domain/FitTerritory.Domain.csproj" />
     <Project Path="src/FitTerritory.Infrastructure/FitTerritory.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FitTerritory.Tests/FitTerritory.Tests.csproj" />
+  </Folder>
 </Solution>

@@ -4,7 +4,7 @@ React + Vite + MapLibre GL frontend for the FitTerritory game, using OpenFreeMap
 OpenStreetMap-based vector maps with light/dark styles and no map API key.
 
 ## Prerequisites
-- Node.js 18+ (`node -v`)
+- Node.js 22+ (`node -v`)
 - The API running locally at `http://localhost:5240`
   (from repo root: `dotnet run --project src/FitTerritory.Api --launch-profile http`)
 
@@ -58,7 +58,8 @@ frontend from the same origin.
   The topbar bell shows an unread badge (polls every 20s).
 
 ## Notes
-- Keep the Record screen open: background browsers may suspend GPS. This is not
+- Recording holds a screen wake lock where the browser supports it. Keep the Record
+  screen open: background browsers may suspend GPS. This is not
   native locked-screen tracking. Local backup does not recreate locations that
   were never received. A force-close can lose a write that has not yet completed.
   This is not an offline-installable app; reopening the UI may require a network
@@ -118,9 +119,8 @@ Use a coordinated rollout and the existing migration procedure. API startup
 currently applies migrations automatically, so starting the API can modify its
 configured database.
 
-The migration has been scaffolded but not applied as part of this implementation.
-Database concurrency/rollback integration still needs an isolated PostgreSQL
-exercise before a public rollout. Device push delivery remains best-effort,
+Concurrent completions and retries are covered by `tests/FitTerritory.Tests`
+against a real PostGIS database. Device push delivery remains best-effort,
 not a durable notification outbox.
 
 ## Focused regression tests
@@ -128,5 +128,5 @@ not a durable notification outbox.
 The GPS filter and recovery-schema checks use Node's built-in test runner:
 
 ```powershell
-node --test src\gpsFilter.test.js src\recordingStorage.test.js src\mapConfig.test.js
+npm test
 ```

@@ -1,4 +1,6 @@
+using System.IO.Compression;
 using System.Text;
+using FitTerritory.Api.Extensions;
 using FitTerritory.Api.Middleware;
 using FitTerritory.Application;
 using FitTerritory.Application.Common;
@@ -6,6 +8,7 @@ using FitTerritory.Application.Interfaces;
 using FitTerritory.Application.Services;
 using FitTerritory.Infrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
@@ -41,6 +44,12 @@ builder.Services.AddHttpClient<IReverseGeocoder, ReverseGeocoder>(c =>
 });
 
 builder.Services.AddControllers();
+
+// Safe over HTTPS here: the token travels in a header the browser never attaches
+// by itself, so another site cannot trigger signed-in responses to probe their size.
+builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
+builder.Services.Configure<BrotliCompressionProviderOptions>(o => o.Level = CompressionLevel.Optimal);
+builder.Services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Optimal);
 builder.Services.AddOpenApi();
 
 // Allow the local web app to call the API from the browser. In Development we
@@ -58,7 +67,8 @@ builder.Services.AddCors(options =>
     }));
 
 // JWT authentication
-var jwt = builder.Configuration.GetSection("Jwt").Get<JwtSettings>()!;
+var jwt = builder.Configuration.GetSection("Jwt").Get<JwtSettings>() ?? new JwtSettings();
+jwt.EnsureSecure(allowDevelopmentSecret: builder.Environment.IsDevelopment());
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -76,6 +86,7 @@ builder.Services
         };
     });
 builder.Services.AddAuthorization();
+builder.Services.AddApiRateLimits(builder.Configuration);
 
 var app = builder.Build();
 
@@ -95,6 +106,7 @@ if (app.Environment.IsDevelopment())
     app.MapScalarApiReference();
 }
 
+app.UseResponseCompression(); // before anything that writes a response
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 app.UseCors(WebCors);
@@ -106,6 +118,7 @@ app.UseStaticFiles();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter(); // after authentication: activity limits are per user
 
 app.MapControllers();
 

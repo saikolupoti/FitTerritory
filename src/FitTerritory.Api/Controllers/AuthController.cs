@@ -3,6 +3,7 @@ using FitTerritory.Application.Interfaces;
 using FitTerritory.Api.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace FitTerritory.Api.Controllers;
 
@@ -15,17 +16,19 @@ public class AuthController : ControllerBase
     public AuthController(IAuthService auth) => _auth = auth;
 
     [HttpPost("register")]
+    [EnableRateLimiting(RateLimits.Auth)]
     public async Task<IActionResult> Register(RegisterRequest request)
         => Ok(await _auth.RegisterAsync(request));
 
     [HttpPost("login")]
+    [EnableRateLimiting(RateLimits.Auth)]
     public async Task<IActionResult> Login(LoginRequest request)
         => Ok(await _auth.LoginAsync(request));
 
     [Authorize]
     [HttpGet("me")]
-    public async Task<IActionResult> Me()
-        => Ok(await _auth.GetProfileAsync(User.GetUserId()));
+    public async Task<IActionResult> Me([FromQuery] int utcOffsetMinutes = 0)
+        => Ok(await _auth.GetProfileAsync(User.GetUserId(), utcOffsetMinutes));
 
     [Authorize]
     [HttpPut("profile")]

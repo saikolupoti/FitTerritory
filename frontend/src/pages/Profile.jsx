@@ -234,7 +234,7 @@ export default function Profile() {
               <span>City</span>
               <input id="profile-city" name="city" autoComplete="address-level2"
                 value={city} onChange={(event) => setCity(event.target.value)}
-                placeholder="e.g. Hyderabad" disabled={saving} />
+                placeholder="e.g. Hyderabad" maxLength={100} disabled={saving} />
             </label>
             {saveError && <div className="error" role="alert">{saveError}</div>}
             <div className="row">
