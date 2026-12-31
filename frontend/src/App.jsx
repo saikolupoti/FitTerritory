@@ -21,6 +21,9 @@ function RequireAuth({ children }) {
   return children;
 }
 
+// Which of the five phone tabs the lens rests on. Record is always lit, so it has none.
+const TABS = { '/': 0, '/map': 1, '/bases': 3, '/leaderboard': 3, '/profile': 4 };
+
 function Shell({ children }) {
   const { mode, effective, cycle } = useTheme();
   const { pathname } = useLocation();
@@ -70,7 +73,7 @@ function Shell({ children }) {
 
       <div className="content">{children}</div>
 
-      <nav className="bottomnav" aria-label="Main navigation">
+      <nav className="bottomnav" aria-label="Main navigation" data-tab={TABS[pathname] ?? 'none'} style={{ '--tab': TABS[pathname] ?? 2 }}>
         <Link to="/" className="nav-brand" aria-hidden="true" tabIndex={-1}><img src="/icons/logo-small.png" alt="" width="34" height="34" />Fit<span>Territory</span></Link>
         <NavLink to="/" end className={({ isActive }) => isActive ? 'active' : ''}>
           <Icon name="home" size={24} /><span className="nav-label">Home</span>

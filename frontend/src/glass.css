@@ -1,0 +1,167 @@
+/* Glass for every button and for what floats over the page: menus, map buttons and panels.
+   Content itself stays solid, so it is easy to read. Loaded last; remove the import to undo. */
+:root {
+  --glass: rgba(255, 255, 255, .64);
+  --glass-bar: rgba(255, 255, 255, .8);
+  --glass-panel: rgba(255, 253, 250, .7);
+  --glass-edge: rgba(255, 255, 255, .7);
+  --glass-rim: inset 1px 1px 1px rgba(255, 255, 255, .95), inset -1px -1px 1px rgba(255, 255, 255, .55), 0 0 0 .5px rgba(70, 50, 20, .16);
+  --glass-drop: 0 8px 26px rgba(40, 26, 8, .18);
+  --glass-lens: rgba(196, 58, 0, .13);
+  --raise: inset 0 1px 0 #fff, 0 0 0 .5px rgba(70, 50, 20, .1), 0 2px 4px rgba(60, 40, 15, .06), 0 10px 22px rgba(60, 40, 15, .1);
+  --raise-high: inset 0 1px 0 #fff, 0 0 0 .5px rgba(70, 50, 20, .12), 0 4px 8px rgba(60, 40, 15, .08), 0 18px 34px rgba(60, 40, 15, .17);
+  --sink: inset 0 2px 5px rgba(60, 40, 15, .12);
+  --glass-btn: rgba(120, 100, 75, .12);
+  --glass-btn-hover: rgba(120, 100, 75, .2);
+  --glass-btn-rim: inset 1px 1px 1px rgba(255, 255, 255, .9), inset -1px -1px 1px rgba(255, 255, 255, .5), 0 0 0 .5px rgba(70, 50, 20, .22), 0 2px 8px rgba(40, 26, 8, .08);
+  --glass-tint-rim: inset 1px 1.5px 1px rgba(255, 255, 255, .5), inset -1px -1px 1px rgba(255, 255, 255, .22), 0 4px 14px rgba(120, 40, 0, .22);
+}
+[data-theme="dark"] {
+  --glass: rgba(44, 41, 38, .6);
+  --glass-bar: rgba(31, 30, 29, .8);
+  --glass-panel: rgba(34, 32, 30, .7);
+  --glass-edge: rgba(255, 255, 255, .1);
+  --glass-rim: inset 1px 1px 1px rgba(255, 255, 255, .24), inset -1px -1px 1px rgba(255, 255, 255, .1), 0 0 0 .5px rgba(0, 0, 0, .5);
+  --glass-drop: 0 10px 28px rgba(0, 0, 0, .45);
+  --glass-lens: rgba(255, 141, 82, .22);
+  --raise: inset 0 1px 0 rgba(255, 255, 255, .1), 0 0 0 .5px rgba(255, 255, 255, .06), 0 2px 4px rgba(0, 0, 0, .3), 0 10px 22px rgba(0, 0, 0, .38);
+  --raise-high: inset 0 1px 0 rgba(255, 255, 255, .16), 0 0 0 .5px rgba(255, 255, 255, .1), 0 4px 8px rgba(0, 0, 0, .35), 0 18px 34px rgba(0, 0, 0, .5);
+  --sink: inset 0 2px 5px rgba(0, 0, 0, .45);
+  --glass-btn: rgba(255, 255, 255, .1);
+  --glass-btn-hover: rgba(255, 255, 255, .17);
+  --glass-btn-rim: inset 1px 1px 1px rgba(255, 255, 255, .26), inset -1px -1px 1px rgba(255, 255, 255, .1), 0 0 0 .5px rgba(0, 0, 0, .5);
+  --glass-tint-rim: inset 1px 1.5px 1px rgba(255, 255, 255, .55), inset -1px -1px 1px rgba(255, 255, 255, .25), 0 4px 14px rgba(0, 0, 0, .35);
+}
+
+.map-title, .map-head .icon-button, .map-alerts > *, .map-sheet, .home-map-label,
+.maplibregl-ctrl-group:not(:empty), .maplibregl-popup-content {
+  background: var(--glass-panel); border: 0;
+  -webkit-backdrop-filter: blur(18px) saturate(180%); backdrop-filter: blur(18px) saturate(180%);
+  box-shadow: var(--glass-rim), var(--glass-drop) !important;
+}
+.maplibregl-ctrl-group { border-radius: 22px !important; }
+.maplibregl-ctrl-group button { background-color: transparent; }
+.map-title, .map-head .icon-button { border-radius: 22px; }
+.map-sheet { border-radius: 28px; }
+.map-sheet .sheet-handle { border-radius: 28px; }
+.home-map-label { border-radius: 18px; }
+.maplibregl-popup-content { border-radius: 22px; }
+.maplibregl-popup-tip { opacity: .8; }
+
+/* Depth: light comes from above. Blocks rest above the page, buttons go down when pressed,
+   boxes you type in are sunk. Lift on hover is only for a mouse; phones get the press. */
+.home-hero { background: var(--hero) linear-gradient(170deg, var(--hero) 35%, color-mix(in srgb, var(--hero) 82%, #000)); box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .35), 0 4px 8px rgba(120, 40, 0, .14), 0 16px 32px rgba(120, 40, 0, .24); }
+.home-stats, .profile-details { background: var(--card); border-radius: 22px; box-shadow: var(--raise); }
+.home-stats { padding: 14px 0; }
+.home-stats > :first-child { padding-left: 16px; }
+.profile-details { padding: 2px 16px; }
+.home-map { box-shadow: var(--raise); }
+
+.rows, .home-activity-list { display: grid; gap: 10px; }
+.rows > li, .home-activity-list > li, .recording-guide {
+  background: var(--card); border-radius: 20px; box-shadow: var(--raise); min-width: 0;
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.rows > li + li, .home-activity-list li + li { border-top: 0; }
+.rows .row-button, .home-activity { padding: 12px 14px; border-radius: 20px; }
+.row-button.me { padding-inline: 14px; }
+.base-row { padding-right: 12px; }
+.base-row .row-button { padding-right: 0; }
+.base-history { padding: 0 16px 16px; }
+.recording-guide { padding: 16px; border-bottom: 0; }
+.recording-guide + .recording-guide { margin-top: 10px; }
+
+button:where(:not([class]), .danger, .start-recording, .finish-recording, .grow:not(.secondary)) {
+  background-image: linear-gradient(rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, .1));
+}
+button { transition: transform .12s ease, background-color .15s ease, box-shadow .15s ease; }
+button:active:not(:disabled, .row-button, .sheet-handle, .nearby-base, .home-text-button), a.icon-button:active { transform: translateY(1.5px) scale(.97); }
+.activity-choices button { background-image: linear-gradient(rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, .14)); }
+.activity-choices .run { background-image: linear-gradient(rgba(255, 255, 255, .07), rgba(255, 255, 255, 0) 60%); }
+.rows > li:active:has(a, button.row-button:active), .home-activity-list > li:active { transform: scale(.985); }
+
+.podium .initial, .profile-avatar { box-shadow: inset 0 2px 2px rgba(255, 255, 255, .5), inset 0 -5px 9px rgba(0, 0, 0, .15), 0 6px 14px rgba(60, 40, 15, .24); }
+.podium .step {
+  background: var(--medal) linear-gradient(color-mix(in srgb, var(--medal) 80%, #fff), var(--medal) 45%, color-mix(in srgb, var(--medal) 88%, #000));
+  box-shadow: inset 0 2px 1px rgba(255, 255, 255, .65), inset -3px 0 5px rgba(0, 0, 0, .08), 0 10px 20px rgba(60, 40, 15, .18);
+}
+input, select, textarea { box-shadow: var(--sink); }
+input:focus, select:focus, textarea:focus { box-shadow: var(--sink), 0 0 0 3px var(--primary-soft); }
+.tabs, .theme-seg { box-shadow: var(--sink); }
+.auth-form { box-shadow: 0 -16px 22px -14px rgba(0, 0, 0, .5); }
+
+@media (min-width: 1000px) {
+  .bottomnav a { border-radius: 999px; }
+  .bottomnav a.active:not(.record-tab) { box-shadow: var(--glass-btn-rim); }
+  .bottomnav a.record-tab { box-shadow: var(--glass-tint-rim); }
+}
+@media (hover: hover) {
+  .rows > li:hover:not(:active):has(a, button.row-button), .home-activity-list > li:hover:not(:active) { transform: translateY(-3px); box-shadow: var(--raise-high); }
+  .home-map:hover { box-shadow: var(--raise-high); }
+  :is(.home-start, .activity-choices, .dialog-actions, .auth-form) > button:hover:not(:active, :disabled) { transform: translateY(-2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rows > li, .home-activity-list > li, button, a.icon-button { transform: none !important; transition: none; }
+}
+
+/* Dialogs: the page behind goes soft. */
+.app-dialog::backdrop { background: rgba(20, 14, 8, .32); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+
+/* Buttons. Main actions are tinted glass, the rest are clear. The tint stays strong
+   enough for its label to be read in sunlight. List rows and text links are not buttons to the eye. */
+button:where(:not([class]), .danger, .start-recording, .finish-recording, .grow:not(.secondary)) {
+  border-radius: 999px; box-shadow: var(--glass-tint-rim);
+}
+button.secondary, button.ghost, a.ghost, .track-actions .secondary {
+  background: var(--glass-btn); border: 0; border-radius: 999px; box-shadow: var(--glass-btn-rim);
+}
+button.ghost { padding-inline: 16px; }
+button.icon-button, a.icon-button { padding: 10px; }
+button.secondary:hover, button.ghost:hover, a.ghost:hover { background: var(--glass-btn-hover); }
+.dialog-actions button, .track-actions button, .auth-form > button, .home-start button { border-radius: 999px; }
+.track-more .discard-button { padding-left: 16px; }
+.activity-choices button { border-radius: 30px; box-shadow: var(--glass-tint-rim); }
+.home-start .walk { background: #FBECE5; box-shadow: inset 1px 1px 1px #fff, 0 4px 14px rgba(80, 20, 0, .2); }
+.home-start .run { background: rgba(0, 0, 0, .2); box-shadow: inset 1px 1px 1px rgba(255, 255, 255, .45), inset -1px -1px 1px rgba(255, 255, 255, .2); }
+.emoji-opt { background: var(--glass-btn); border-color: transparent; border-radius: 50%; box-shadow: var(--glass-btn-rim); }
+.color-opt { box-shadow: var(--glass-tint-rim); }
+.tabs, .theme-seg { border-radius: 999px; background: var(--glass-btn); }
+.tabs button, .theme-seg > button { border-radius: 999px; }
+.scope button { border: 0; border-radius: 999px; padding: 8px; }
+.board-filters .scope, .board-filters .area { gap: 0; }
+.board-filters .area button { padding: 8px 10px; }
+.scope button.active, .board-filters .area button.active { background: var(--glass-btn); box-shadow: var(--glass-btn-rim); }
+button:disabled { box-shadow: none; }
+
+/* Switches: a raised glass thumb. */
+.tabs button.active, .theme-seg > button[aria-pressed="true"] { box-shadow: var(--glass-rim), 0 2px 8px rgba(40, 26, 8, .12); }
+
+@media (max-width: 999px) {
+  /* The top bar floats too, and the page scrolls under it. */
+  .app { --head-space: 68px; }
+  .topbar {
+    position: absolute; inset: 0 0 auto; border-bottom: 0; background: var(--glass-bar);
+    -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
+    box-shadow: inset 0 -1px 0 var(--glass-edge), 0 1px 0 rgba(70, 50, 20, .07);
+  }
+  .content::before { content: ''; display: block; height: var(--head-space); }
+  .content { scroll-padding-top: var(--head-space); }
+  .app:has(.map-page) .content::before { display: none; }
+
+  .bottomnav { background: var(--glass); border: 0; box-shadow: var(--glass-rim), var(--glass-drop); }
+  .bottomnav a.active, .bottomnav a.holds-board { background: transparent; }
+  /* The lens slides to the page you are on. --tab is set in App.jsx. */
+  .bottomnav::before {
+    content: ''; position: absolute; top: 6px; bottom: 6px; left: 6px; width: calc((100% - 12px) / 5); border-radius: 24px;
+    background: var(--glass-lens); box-shadow: inset 1px 1px 1px rgba(255, 255, 255, .35), inset -1px -1px 1px rgba(255, 255, 255, .15);
+    transform: translateX(calc(var(--tab, 0) * 100%)); transition: transform .38s cubic-bezier(.3, 1.35, .5, 1), opacity .2s;
+  }
+  .bottomnav[data-tab="none"]::before { opacity: 0; }
+  .rec-fab { box-shadow: inset 1px 1px 1px rgba(255, 255, 255, .5), inset -1px -1px 1px rgba(255, 255, 255, .2); }
+}
+@media (max-width: 420px) { .app { --head-space: 64px; } }
+@media (max-width: 374px) { .home-start button { padding-inline: 12px; gap: 6px; font-size: 16px; } .home-start .walk { white-space: nowrap; } }
+
+/* People who ask their phone for less transparency, and browsers without blur, get solid surfaces. */
+@media (prefers-reduced-transparency: reduce) { :root, [data-theme="dark"] { --glass: var(--card); --glass-bar: var(--card); --glass-panel: var(--card); } }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { :root, [data-theme="dark"] { --glass: var(--card); --glass-bar: var(--card); --glass-panel: var(--card); } }

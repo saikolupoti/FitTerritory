@@ -296,6 +296,7 @@ Errors look like `{ "error": "message" }`.
 - Colours are CSS variables in `styles.css`; dark mode overrides them. Use the variables: orange for actions and the route, green for your bases, violet for rivals, red only for errors.
 - Below 1000 px the menu is a glass bar floating over the page. `--nav-space` in `styles.css` is the room it needs; anything fixed to the bottom must sit above it. Wider screens use a side menu.
 - `/map` and `/record` are full-screen maps with floating panels (`map-screens.css`). `useMapSheet.js` tells the map which part a panel covers.
+- `glass.css` holds the glass look for buttons, menus and floating panels, and the shadows that raise blocks off the page. It loads last, from `main.jsx`. Text and lists stay on solid backgrounds.
 - Maps look for the person at once (`location.js`), without waiting for map tiles. Phones can restart a page's graphics, so read map sources through `mapSource` and redraw on every `style.load`.
 - Only one tab per account can record, enforced with the Web Locks API.
 - More detail on recovery and map tiles is in [`frontend/README.md`](frontend/README.md).
