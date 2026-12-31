@@ -6,7 +6,8 @@ import { useAuth } from '../auth.jsx';
 import { useTheme } from '../theme.jsx';
 import Icon from '../components/Icon.jsx';
 import useMapSheet from '../components/useMapSheet.js';
-import { basemapStyle, applyBasemap, DEFAULT_CENTER, territoriesToGeoJSON, addTerritoryLayers, attachTerritoryPopup, playerFrame } from '../mapConfig';
+import { basemapStyle, applyBasemap, DEFAULT_CENTER, territoriesToGeoJSON, addTerritoryLayers, attachTerritoryPopup, playerFrame, setMe, frameMe } from '../mapConfig';
+import { locationProblem, roughNote, watchMe } from '../location';
 import '../map-screens.css';
 
 export default function MapView() {
@@ -25,6 +26,8 @@ export default function MapView() {
   const handleRef = useRef(null);
   const swipeRef = useRef({ y: 0, moved: false });
   const [open, setOpen] = useState(false);
+  const meRef = useRef(null);
+  const movedRef = useRef(false); // the person dragged the map, so do not move it for them
   const initialTheme = useRef(effective);
   const [nearby, setNearby] = useState([]); // the bases listed: nearby ones, or one player's
   const [player, setPlayer] = useState(null);
@@ -45,17 +48,21 @@ export default function MapView() {
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
 
-    // Location is requested only by this map's controls or initial nearby search.
+    // This button moves the map; the dot itself is drawn by setMe.
     const geolocate = new maplibregl.GeolocateControl({
       positionOptions: { enableHighAccuracy: true },
       trackUserLocation: true,
-      showUserLocation: true,
-      showAccuracyCircle: true,
+      showUserLocation: false,
     });
     map.addControl(geolocate, 'top-right');
-    geolocate.on('error', (e) =>
-      setLocationNote(`Location: ${e?.message || 'unavailable'}. Allow location access to see your position.`));
-    geolocate.on('geolocate', () => setLocationNote(''));
+    geolocate.on('error', (error) => { if (!meRef.current) setLocationNote(locationProblem(error)); });
+    geolocate.on('geolocate', ({ coords }) => {
+      const fix = { lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy };
+      meRef.current = fix;
+      setMe(map, fix);
+      setLocationNote(roughNote(fix));
+    });
+    map.on('dragstart', (event) => { if (event.originalEvent) movedRef.current = true; });
     map.on('error', (event) => {
       console.warn('Map rendering failed.', event.error);
       setMapError('Some map content could not be loaded. Check your connection and reopen the map to retry.');
@@ -85,14 +92,13 @@ export default function MapView() {
     if (ready) applyBasemap(map, effective);
   }, [effective, ready]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ keepView = false } = {}) => {
     const map = mapRef.current;
     if (!map || !ready) return;
     const request = ++requestRef.current;
     const isCurrent = () => request === requestRef.current && mapRef.current === map;
     setLoading(true);
     setErr('');
-    setLocationNote('');
     try {
       if (playerId) {
         const found = await api.playerTerritories(playerId);
@@ -114,28 +120,15 @@ export default function MapView() {
       const mine = await api.myTerritories();
       if (!isCurrent()) return;
 
-      // Query "nearby" around the focused base, the user's real location, or
-      // their first base — not the map's default center.
+      // Look around the chosen base, else where the person is. Until their location is
+      // known, use their first base; it is replaced as soon as a position arrives.
       let center = map.getCenter();
       if (Number.isFinite(focusLat) && Number.isFinite(focusLng)) {
         center = { lat: focusLat, lng: focusLng };
+      } else if (meRef.current) {
+        center = meRef.current;
       } else if (mine && mine.length) {
         center = { lat: mine[0].centerLat, lng: mine[0].centerLng };
-      } else {
-        const gps = await new Promise((resolve) => {
-          if (!navigator.geolocation) {
-            resolve({ error: 'Location is not supported in this browser.' });
-            return;
-          }
-          navigator.geolocation.getCurrentPosition(
-            (position) => resolve({ lat: position.coords.latitude, lng: position.coords.longitude }),
-            (error) => resolve({ error: error.message || 'Location is unavailable.' }),
-            { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 },
-          );
-        });
-        if (!isCurrent()) return;
-        if (gps.error) setLocationNote(`${gps.error} Showing bases around the current map center.`);
-        else center = gps;
       }
 
       const near = await api.nearbyTerritories(center.lat, center.lng, 5000);
@@ -148,9 +141,11 @@ export default function MapView() {
       map.getSource('territories')?.setData(territoriesToGeoJSON(all, user?.userId));
       setNearby(near || []);
 
-      // Always frame what we're showing so bases are never off-screen.
+      if (keepView) return;
       if (Number.isFinite(focusLat) && Number.isFinite(focusLng)) {
         map.flyTo({ center: [focusLng, focusLat], zoom: 16 });
+      } else if (meRef.current) {
+        frameMe(map, meRef.current);
       } else if (all.length) {
         const b = new maplibregl.LngLatBounds();
         let any = false;
@@ -178,6 +173,24 @@ export default function MapView() {
     if (ready) load();
     return () => { requestRef.current += 1; };
   }, [ready, load]);
+
+  // Keep the dot on the person while the page is open, and centre on them when they are first
+  // found or when a rough position becomes a good one. Not needed to look at one base or player.
+  const wantsMe = ready && !playerId && !Number.isFinite(focusLat);
+  useEffect(() => {
+    if (!wantsMe) return;
+    let framed = null;
+    movedRef.current = false;
+    return watchMe((fix) => {
+      meRef.current = fix;
+      setMe(mapRef.current, fix);
+      setLocationNote(roughNote(fix));
+      if (framed && fix.accuracy > framed.accuracy / 2) return;
+      if (framed && framed.accuracy <= 50) return;
+      framed = fix;
+      load({ keepView: movedRef.current });
+    }, (error) => setLocationNote(locationProblem(error)));
+  }, [wantsMe, load]);
 
   useMapSheet(mapRef, sheetRef, handleRef, [ready]);
 
@@ -211,7 +224,7 @@ export default function MapView() {
           </div>
           {playerId && <Link to="/map">Show bases around me</Link>}
         </div>
-        <button className="icon-button end" onClick={load} disabled={!ready || loading} aria-label="Refresh bases"><Icon name="refresh" /></button>
+        <button className="icon-button end" onClick={() => load()} disabled={!ready || loading} aria-label="Refresh bases"><Icon name="refresh" /></button>
       </div>
 
       <div className="map-alerts">

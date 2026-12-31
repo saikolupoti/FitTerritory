@@ -13,8 +13,9 @@ import ActivityResult from '../components/ActivityResult';
 import { acquireRecordingLock, deleteRecording, readRecording, saveRecording } from '../recordingStorage';
 import {
   basemapStyle, applyBasemap, DEFAULT_CENTER, territoriesToGeoJSON,
-  addTerritoryLayers, addRouteLayers, setRouteData, clearRoute, attachTerritoryPopup,
+  addTerritoryLayers, addRouteLayers, setRouteData, clearRoute, attachTerritoryPopup, setMe, frameMe,
 } from '../mapConfig';
+import { locationProblem, roughNote, watchMe } from '../location';
 import '../map-screens.css';
 
 function pathMeters(coords) {
@@ -93,6 +94,8 @@ export default function Record() {
   const operationRef = useRef(false);
   modeRef.current = mode;
   const sheetRef = useRef(null);
+  const stopPreviewRef = useRef(() => {});
+  const [locationNote, setLocationNote] = useState('');
   useMapSheet(mapRef, sheetRef, sheetRef, [step, recoveryReady, recovery]);
 
   const liveCoords = useMemo(() => livePoints.map((p) => [p.lng, p.lat]), [livePoints]);
@@ -216,6 +219,7 @@ export default function Record() {
   useEffect(() => {
     if (step !== 'track' || !recoveryReady || recovery) return;
     let removed = false;
+    let movedByHand = false;
     const map = new maplibregl.Map({
       container: containerRef.current, style: basemapStyle(effective),
       center: DEFAULT_CENTER, zoom: 15,
@@ -225,7 +229,7 @@ export default function Record() {
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     map.addControl(new maplibregl.GeolocateControl({
       positionOptions: { enableHighAccuracy: true }, trackUserLocation: false,
-      showUserLocation: true, showAccuracyCircle: true,
+      showUserLocation: false,
     }), 'top-right');
     map.on('error', () => {
       if (!removed) setMapErr('Some map tiles could not load. GPS recording is independent of the basemap.');
@@ -246,16 +250,24 @@ export default function Record() {
         map.fitBounds(bounds, { padding: 50, maxZoom: 17, duration: 0 });
       }
       loadTerritories();
-      navigator.geolocation?.getCurrentPosition((pos) => {
+      if (modeRef.current !== 'idle') return;
+      setLocationNote('Finding your location...');
+      let framed = null;
+      stopPreviewRef.current = watchMe((fix) => {
         if (removed || modeRef.current !== 'idle') return;
-        map.jumpTo({ center: [pos.coords.longitude, pos.coords.latitude] });
+        setMe(map, fix);
+        setLocationNote(roughNote(fix));
+        if (movedByHand || (framed && (framed.accuracy <= 50 || fix.accuracy > framed.accuracy / 2))) return;
+        framed = fix;
+        frameMe(map, fix, { zoom: 16, duration: 0 });
         loadTerritories();
       }, (error) => {
-        if (!removed && modeRef.current === 'idle') setMapErr(`Location preview unavailable: ${error.message}. Start recording to request GPS again.`);
-      }, { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 });
+        if (!removed && modeRef.current === 'idle') setLocationNote(locationProblem(error));
+      });
     });
     // Moving the map by hand stops it following until the person asks to be centred again.
     map.on('dragstart', (event) => {
+      if (event.originalEvent) movedByHand = true;
       if (event.originalEvent && modeRef.current === 'live') follow(false);
     });
     map.on('click', (event) => {
@@ -270,10 +282,21 @@ export default function Record() {
       mapRequestRef.current++;
       observer.disconnect();
       stopWatch();
+      stopPreviewRef.current();
       map.remove();
       mapRef.current = null;
     };
   }, [step, recoveryReady, recovery]);
+
+  // The preview dot is only for before the start; recording draws its own position.
+  useEffect(() => {
+    if (mode === 'idle') return;
+    stopPreviewRef.current();
+    setLocationNote('');
+    const map = mapRef.current;
+    setMe(map, null);
+    if (mode === 'live' && map && map.getZoom() < 15) map.jumpTo({ zoom: 16 });
+  }, [mode]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -712,6 +735,7 @@ export default function Record() {
         {storageError && <div className="notice error" role="alert">{storageError}</div>}
         {err && <div className="notice error" role="alert">{err}</div>}
         {mode === 'live' && vehicleWarn && <div className="notice" role="status">Moving at vehicle speed. Only your longest walk or run portion counts.</div>}
+        {locationNote && <div className="notice" role="status">{locationNote}</div>}
         {mapErr && <div className="notice" role="status">{mapErr}</div>}
         {rulesError && <div className="notice">{rulesError} <button className="ghost" onClick={() => setRulesVersion((v) => v + 1)}>Retry rules</button></div>}
       </div>

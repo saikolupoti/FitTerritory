@@ -108,6 +108,38 @@ export const ROUTE_COLOR = '#fc4c02';
 
 export const DEFAULT_CENTER = [78.4867, 17.385]; // Hyderabad [lng, lat]
 
+function circleAround({ lat, lng, accuracy }) {
+  const dLat = accuracy / 111195, dLng = dLat / Math.max(Math.cos(lat * Math.PI / 180), 0.01);
+  return Array.from({ length: 49 }, (_, i) => {
+    const angle = (i % 48) / 48 * 2 * Math.PI;
+    return [lng + dLng * Math.cos(angle), lat + dLat * Math.sin(angle)];
+  });
+}
+
+// Blue dot for the person, with a circle showing how sure the device is. Null removes it.
+export function setMe(map, fix) {
+  if (!map) return;
+  const data = { type: 'FeatureCollection', features: !fix ? [] : [
+    { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [circleAround(fix)] } },
+    { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [fix.lng, fix.lat] } },
+  ] };
+  if (map.getSource('me')) { map.getSource('me').setData(data); return; }
+  if (!fix) return;
+  map.addSource('me', { type: 'geojson', data });
+  map.addLayer({ id: 'me-area', type: 'fill', source: 'me', filter: ['==', ['geometry-type'], 'Polygon'],
+    paint: { 'fill-color': '#1d74f5', 'fill-opacity': 0.12 } });
+  map.addLayer({ id: 'me-dot', type: 'circle', source: 'me', filter: ['==', ['geometry-type'], 'Point'],
+    paint: { 'circle-radius': 8, 'circle-color': '#1d74f5', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } });
+}
+
+// Close in on a good position; for a rough one show the whole area the person may be in.
+export function frameMe(map, fix, { zoom = 15, duration = 700 } = {}) {
+  if (fix.accuracy <= 200) { map.easeTo({ center: [fix.lng, fix.lat], zoom, duration }); return; }
+  const ring = circleAround(fix);
+  const lngs = ring.map((p) => p[0]), lats = ring.map((p) => p[1]);
+  map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: 20, maxZoom: zoom, duration });
+}
+
 export function territoriesToGeoJSON(list, myUserId) {
   return {
     type: 'FeatureCollection',

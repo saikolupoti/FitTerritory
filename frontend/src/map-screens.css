@@ -14,6 +14,7 @@
 .map-head .icon-button:hover { background: var(--primary-soft); }
 .map-head .end { margin-left: auto; }
 .map-alerts { position: absolute; z-index: 3; top: 84px; left: 12px; right: calc(66px + var(--side)); display: grid; gap: 8px; justify-items: start; pointer-events: none; }
+.map-head:has(.map-title a) + .map-alerts { top: 122px; }
 .map-alerts > * { pointer-events: auto; box-shadow: var(--shadow-md); max-width: 420px; margin: 0; }
 
 .map-sheet { position: absolute; z-index: 4; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; background: var(--card); border-radius: 24px 24px 0 0; box-shadow: 0 -8px 28px rgba(0, 0, 0, .14); }
