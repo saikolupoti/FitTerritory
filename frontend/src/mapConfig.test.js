@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { basemapStyle, applyBasemap, OSM_STYLE, territoriesToGeoJSON, lineToGeoJSON, routeHeading } from './mapConfig.js';
+import { basemapStyle, applyBasemap, OSM_STYLE, territoriesToGeoJSON, lineToGeoJSON, routeHeading, playerFrame } from './mapConfig.js';
 
 // Validate against the style specification already installed with MapLibre.
 const require = createRequire(import.meta.url);
@@ -86,6 +86,13 @@ test('the heading arrow follows the last few metres', () => {
   assert.equal(Math.round(routeHeading([[78, 17], [78, 17.001], [78.001, 17.001]])), 90);
   assert.equal(routeHeading([[78, 17]]), null);
   assert.equal(routeHeading([]), null);
+});
+
+test('a player is framed around their newest base, not across cities', () => {
+  const base = (centerLat, centerLng) => ({ centerLat, centerLng, boundary: [[centerLng, centerLat]] });
+  const [newest, near, otherCity] = [base(17.4, 78.4), base(17.45, 78.45), base(12.3, 76.6)];
+  assert.deepEqual(playerFrame([newest, otherCity, near]), [[78.4, 17.4], [78.45, 17.45]]);
+  assert.deepEqual(playerFrame([]), []);
 });
 
 test('ground captured out of the middle of a base is drawn as a hole', () => {

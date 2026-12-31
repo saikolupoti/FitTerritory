@@ -79,6 +79,7 @@ export const api = {
   myTerritories: () => request('/territories/mine'),
   nearbyTerritories: (lat, lng, radius = 2000) =>
     request(`/territories/nearby?lat=${lat}&lng=${lng}&radius=${radius}`),
+  playerTerritories: (userId) => request(`/territories/player/${encodeURIComponent(userId)}`),
   territory: (id) => request(`/territories/${id}`),
   territoryHistory: (id) => request(`/territories/${id}/history`),
 

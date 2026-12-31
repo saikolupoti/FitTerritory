@@ -300,6 +300,20 @@ public class TerritoryService : ITerritoryService
         return list.Select(ToSummary).ToList();
     }
 
+    public async Task<PlayerTerritories?> GetPlayerAsync(Guid userId)
+    {
+        var player = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId);
+        if (player == null) return null;
+
+        var bases = await _db.Territories
+            .Where(t => t.OwnerUserId == userId)
+            .Include(t => t.Owner)
+            .OrderByDescending(t => t.CapturedAt)
+            .Take(100) // the same limit as the nearby map
+            .ToListAsync();
+        return new PlayerTerritories(player.Id, player.Username, player.City, bases.Select(ToSummary).ToList());
+    }
+
     public async Task<TerritorySummary?> GetByIdAsync(Guid id)
     {
         var t = await _db.Territories

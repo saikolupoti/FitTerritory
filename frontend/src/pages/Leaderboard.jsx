@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
 import Icon from '../components/Icon.jsx';
@@ -71,14 +72,16 @@ export default function Leaderboard({ embedded = false }) {
             const isMe = e.userId === user?.userId;
             const rankClass = e.rank <= 3 ? `rank g${e.rank}` : 'rank';
             return (
-              <div key={`${e.userId}-${e.rank}`} className="item leaderboard-entry" style={isMe ? { borderColor: 'var(--primary)', background: 'var(--primary-soft)' } : undefined}>
+              <Link key={`${e.userId}-${e.rank}`} to={`/map?player=${e.userId}`} className="item leaderboard-entry"
+                title={isMe ? 'Show your bases on the map' : `Show ${e.username}'s bases on the map`} style={isMe ? { borderColor: 'var(--primary)', background: 'var(--primary-soft)' } : undefined}>
                 <div className={rankClass}>{e.rank}</div>
                 <div className="grow">
                   <b>{e.username}{isMe ? ' (you)' : ''}</b>
                   <div className="muted" style={{ fontSize: 12 }}>{e.city || '—'}</div>
                 </div>
                 <b>{metric === 'distance' ? e.value.toFixed(2) : e.value}{unit ? ` ${unit}` : ''}</b>
-              </div>
+                <Icon name="chevron-right" size={16} />
+              </Link>
             );
           })}
         </div>

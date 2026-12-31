@@ -25,6 +25,13 @@ public class TerritoriesController : ControllerBase
         [FromQuery] double radius = 1000)
         => Ok(await _territories.GetNearbyAsync(lat, lng, radius));
 
+    [HttpGet("player/{userId:guid}")]
+    public async Task<IActionResult> Player(Guid userId)
+    {
+        var player = await _territories.GetPlayerAsync(userId);
+        return player == null ? NotFound(new { error = "This player was not found." }) : Ok(player);
+    }
+
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> ById(Guid id)
     {

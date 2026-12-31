@@ -28,6 +28,13 @@ public record TerritorySummary(
     // Inner rings: ground inside the boundary that is not part of this base.
     IReadOnlyList<IReadOnlyList<double[]>> Holes);
 
+// One player and the bases they hold now, newest first.
+public record PlayerTerritories(
+    Guid UserId,
+    string Username,
+    string? City,
+    IReadOnlyList<TerritorySummary> Bases);
+
 // One entry in a base's ownership timeline.
 public record CaptureHistoryItem(
     Guid Id,

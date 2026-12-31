@@ -122,6 +122,16 @@ export function territoriesToGeoJSON(list, myUserId) {
   };
 }
 
+// The [lng, lat] points to frame for one player: their newest base and any others within
+// about 15 km. Framing bases in different cities would make each too small to see.
+export function playerFrame(bases) {
+  const newest = bases[0];
+  if (!newest) return [];
+  const perLng = 111.195 * Math.cos(newest.centerLat * Math.PI / 180);
+  return bases.filter((t) => Math.hypot((t.centerLng - newest.centerLng) * perLng,
+    (t.centerLat - newest.centerLat) * 111.195) <= 15).flatMap((t) => t.boundary || []);
+}
+
 // One line per continuous stretch, so a GPS gap is never drawn as a straight line.
 export function lineToGeoJSON(coords, breaks = []) {
   return {

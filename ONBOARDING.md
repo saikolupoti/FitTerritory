@@ -270,6 +270,7 @@ Errors look like `{ "error": "message" }`.
 | `POST /api/activities/{id}/complete?utcOffsetMinutes=&pausedSeconds=` | Finish and get the receipt |
 | `GET /api/territories/mine` | Your bases |
 | `GET /api/territories/nearby?lat=&lng=&radius=` | Bases near a position, 20 km at most |
+| `GET /api/territories/player/{userId}` | One player's bases, newest first, 100 at most |
 | `GET /api/territories/{id}`, `GET /api/territories/{id}/history` | One base, and its history |
 | `GET /api/leaderboard?metric=&scope=&city=&limit=` | `points`, `distance` or `bases`; `global` or `city` |
 | `GET /api/notifications?unreadOnly=` | Alerts |
@@ -282,6 +283,7 @@ Errors look like `{ "error": "message" }`.
 | `/login`, `/register` | Sign in, sign up |
 | `/` | Today, territory preview, recent activity, leaderboard |
 | `/map` | Your bases (green) and rivals' (red) |
+| `/map?player={userId}` | One player's bases, opened from the leaderboard |
 | `/record` | Record, recover, save |
 | `/bases` | Your bases with history, and past activities |
 | `/alerts`, `/profile` | Notifications; profile and appearance |
@@ -323,7 +325,8 @@ per-user ownership checks, and generic messages for unexpected errors.
 Know these limits before a public launch:
 
 - **Bases reveal where people live.** Any signed-in user can see the exact shape of every
-  base and its owner's name, and walks usually start at home. `User.PrivacyLevel` exists but
+  base and its owner's name, and walks usually start at home. The leaderboard opens any
+  player's bases directly, so nobody needs to know roughly where to look. `User.PrivacyLevel` exists but
   nothing uses it.
 - **GPS data comes from the client and can be faked.** The checks stop casual cheating and
   resubmitting a walk. They cannot prove that someone was really there.

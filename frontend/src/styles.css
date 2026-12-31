@@ -416,6 +416,9 @@ button.record .rec-dot {
 .nearby-base .rank.rival { color: var(--red); background: rgba(239,68,68,.12); }
 .map-empty { align-items: center; }
 .map-empty > .icon { color: var(--primary); }
+.item.leaderboard-entry, .item.leaderboard-entry:hover { color: var(--ink); text-decoration: none; }
+.leaderboard-entry:hover { background: var(--primary-soft); border-color: var(--primary); }
+.leaderboard-entry > .icon { flex: none; color: var(--muted); }
 .leaderboard-entry b { overflow-wrap: anywhere; }
 .leaderboard-entry > b { flex: none; font-variant-numeric: tabular-nums; }
 

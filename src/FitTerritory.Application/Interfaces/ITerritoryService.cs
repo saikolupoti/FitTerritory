@@ -18,6 +18,9 @@ public interface ITerritoryService
     Task<IReadOnlyList<TerritorySummary>> GetNearbyAsync(double lat, double lng, double radiusMeters);
     Task<TerritorySummary?> GetByIdAsync(Guid id);
 
+    // A player and their bases for the map, or null when there is no such player.
+    Task<PlayerTerritories?> GetPlayerAsync(Guid userId);
+
     // Ownership timeline (created / captured / defended) for a base.
     Task<IReadOnlyList<CaptureHistoryItem>> GetHistoryAsync(Guid territoryId);
 }

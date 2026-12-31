@@ -163,6 +163,31 @@ public class ApiTests : IClassFixture<ApiFactory>
     }
 
     [DatabaseFact]
+    public async Task Player_map_shows_only_that_players_current_bases()
+    {
+        var (a, b, none) = (await _api.JoinAsync(), await _api.JoinAsync(), await _api.JoinAsync());
+        var place = new Place();
+        await a.WalkAsync(place, Ago(5), (0, 0), (300, 0));
+        await a.WalkAsync(place, Ago(4), (0, 30_000), (300, 30_000)); // too far for a nearby search
+        await b.WalkAsync(place, Ago(2), (0, 400), (300, 400));
+
+        var seen = await b.GetAsync($"/api/territories/player/{a.Id}");
+        Assert.Equal(a.Name, seen.GetProperty("username").GetString());
+        var bases = seen.GetProperty("bases").EnumerateArray().ToArray();
+        Assert.Equal(2, bases.Length);
+        Assert.All(bases, t => Assert.Equal(a.Id, t.GetProperty("ownerUserId").GetGuid()));
+        Assert.True(bases[0].GetProperty("capturedAt").GetDateTime() > bases[1].GetProperty("capturedAt").GetDateTime());
+
+        var empty = await b.GetAsync($"/api/territories/player/{none.Id}");
+        Assert.Equal(0, empty.GetProperty("bases").GetArrayLength());
+        var missing = $"/api/territories/player/{Guid.NewGuid()}";
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await a.Http.GetAsync(missing)).StatusCode);
+        using var signedOut = _api.CreateClient();
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized,
+            (await signedOut.GetAsync($"/api/territories/player/{a.Id}")).StatusCode);
+    }
+
+    [DatabaseFact]
     public async Task Distance_board_totals_every_walk_and_lists_people_without_one()
     {
         var town = "Town" + Guid.NewGuid().ToString("N");
