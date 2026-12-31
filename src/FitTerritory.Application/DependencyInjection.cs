@@ -15,6 +15,8 @@ public static class DependencyInjection
         services.AddScoped<ILeaderboardService, LeaderboardService>();
         services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
         services.AddSingleton<IGeoService, GeoService>();
+        services.AddSingleton<PrivacyZones>();
+        services.AddScoped<OldBasePrivacy>();
         return services;
     }
 }

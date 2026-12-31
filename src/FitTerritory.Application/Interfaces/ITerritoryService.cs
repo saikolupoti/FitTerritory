@@ -1,18 +1,23 @@
 using FitTerritory.Application.Dtos.Territories;
 using FitTerritory.Domain.Entities;
+using NetTopologySuite.Geometries;
 
 namespace FitTerritory.Application.Interfaces;
 
+// Ground a route may claim, largest first. HiddenAll: the route never left its privacy zones.
+public record ClaimPlan(IReadOnlyList<Polygon> Areas, bool HiddenAll, string? City);
+
 public interface ITerritoryService
 {
-    // City the route is in, or null. Calls an external service, so resolve it
-    // before taking the shared territory lock.
-    Task<string?> ResolveCityAsync(IReadOnlyList<ActivityPoint> points, IReadOnlyList<int>? breaks = null);
+    // Work out what a route may claim and its city. Calls an external service, so do
+    // this before taking the shared territory lock.
+    Task<ClaimPlan> PlanClaimAsync(
+        Guid userId, IReadOnlyList<ActivityPoint> points, IReadOnlyList<int>? breaks = null);
 
     // Create, extend, share or capture territory from a completed valid route.
     // The caller must hold the shared territory lock.
     Task<TerritoryResult?> ProcessLoopAsync(
-        Activity activity, IReadOnlyList<ActivityPoint> points, string? city);
+        Activity activity, IReadOnlyList<ActivityPoint> points, ClaimPlan plan);
 
     Task<IReadOnlyList<TerritorySummary>> GetMineAsync(Guid userId);
     Task<IReadOnlyList<TerritorySummary>> GetNearbyAsync(double lat, double lng, double radiusMeters);

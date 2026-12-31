@@ -683,6 +683,10 @@ export default function Record() {
         <Icon name="bases" /><div><strong>No loop required</strong>
           <p>Your accepted path can become ribbon territory. A qualifying loop can fill the space inside, too.</p></div>
       </div>
+      {rules?.hiddenRadiusMeters > 0 && <div className="recording-guide">
+        <Icon name="user" /><div><strong>Your start and finish stay private</strong>
+          <p>About {rules.hiddenRadiusMeters} m around them never becomes part of a base, so other players cannot see exactly where you live. Very short routes may not claim one.</p></div>
+      </div>}
     </div>
   );
 
@@ -734,7 +738,8 @@ export default function Record() {
         <div><strong>{minimum == null ? 'Eligibility unavailable' : meters >= minimum ? 'Distance target reached' : `${Math.ceil(minimum - meters)} m to the distance target`}</strong>
           {minimum != null && <span>{Math.floor(meters)} / {minimum} m</span>}</div>
         {minimum > 0 && <progress value={progress} max={100} aria-label="Progress toward minimum claim distance" />}
-        <p>Estimate only. The server checks your GPS route before confirming territory. No loop required.</p>
+        <p>Estimate only. The server checks your GPS route before confirming territory. No loop required.
+          {rules?.hiddenRadiusMeters > 0 && ` About ${rules.hiddenRadiusMeters} m around your start and finish stays hidden and is not claimed.`}</p>
       </section>}
       {rulesError && <div className="notice">{rulesError} <button className="ghost" onClick={() => setRulesVersion((v) => v + 1)}>Retry rules</button></div>}
       {mode === 'live' && vehicleWarn && <div className="notice" role="status">

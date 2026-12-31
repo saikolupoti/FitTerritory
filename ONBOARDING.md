@@ -179,11 +179,12 @@ Suggested reading order: `ActivityService.CompleteAsync`, `TerritoryService.Proc
 4. Find gaps: more than 60 s without GPS *and* more than 50 m moved. They split the route
    (`RouteBreaks`) and are not drawn, counted or claimed. `gpsFilter.js` uses the same rule.
    Then work out distance, duration (minus pauses), and start and end from GPS timestamps.
-5. Look up the city, *before* the shared lock because this is an external call.
+5. Plan the claim and look up its city, *before* the shared lock because this is an external call.
 6. Take the global territory lock.
 7. Reject the activity if there is no usable route, the average speed is too high, the
    recording is too old, or it overlaps an activity already saved.
-8. Build the claim and apply it in `TerritoryService.ProcessLoopAsync`:
+8. Apply the claim in `TerritoryService.ProcessLoopAsync`. `PlanClaimAsync` built it in step 5,
+   without the hidden areas around the start and finish (`PrivacyZones`):
    - give up ground in protected bases and bases that were barely touched;
    - take the walked part of other rival bases, and keep every leftover piece with its owner;
    - merge the claim with your own touching bases;
@@ -205,6 +206,7 @@ The values live in `appsettings.json` under `Activity` and `Territory`.
 | New base / capture / extend own base | 100 / 150 / 40 |
 | Minimum distance to claim | 250 m |
 | Ribbon width | about 30 m (15 m each side) |
+| Hidden from bases | about 200 m around each start and finish; distance and points still count |
 | Vehicle speed | over 6.5 m/s across a 25 s window, for 60 s, or a fast finish to the route |
 | Maximum average speed | 8 m/s |
 | Smallest ground that changes hands | 300 m² |
@@ -324,10 +326,14 @@ per-user ownership checks, and generic messages for unexpected errors.
 
 Know these limits before a public launch:
 
-- **Bases reveal where people live.** Any signed-in user can see the exact shape of every
-  base and its owner's name, and walks usually start at home. The leaderboard opens any
-  player's bases directly, so nobody needs to know roughly where to look. `User.PrivacyLevel` exists but
-  nothing uses it.
+- **Bases show where people walk.** Any signed-in user can see every base and its owner, and the
+  leaderboard opens any player's bases directly. `PrivacyZones` cuts a 200 m circle out of a claim
+  around each start and finish, and around both sides of a long gap. The circle is shifted by a
+  secret but repeatable amount, so its centre is not the front door. It still shows roughly which
+  neighbourhood someone starts in. The shift depends on `Jwt:Secret`.
+- **Bases claimed before that rule still show everything** until they are trimmed: back up, set
+  `Territory__TrimOldBases` to `preview`, read the log, set it to `apply`, then remove it.
+- `User.PrivacyLevel` exists but nothing uses it: nobody can hide their bases completely.
 - **GPS data comes from the client and can be faked.** The checks stop casual cheating and
   resubmitting a walk. They cannot prove that someone was really there.
 - Tokens last 30 days and cannot be revoked. There is no password reset or account deletion.
@@ -383,7 +389,7 @@ The Dockerfile targets hosts such as Render that set `PORT`; Supabase and Neon b
 
 **Before a public launch**
 
-1. Privacy: hide the start and end of routes, and enforce `PrivacyLevel`.
+1. Privacy: trim the bases claimed before privacy zones (section 11), and enforce `PrivacyLevel`.
 2. Password reset, account deletion, and shorter or revocable tokens.
 3. Continuous integration that runs both test suites. There is none today.
 4. Decide on a capture cooldown. It is off, so two accounts can trade a base for points.

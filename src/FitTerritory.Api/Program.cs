@@ -10,6 +10,7 @@ using FitTerritory.Infrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 
@@ -97,6 +98,21 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider
         .GetRequiredService<FitTerritory.Infrastructure.Data.AppDbContext>();
     db.Database.Migrate();
+
+    // Optional one-time job (see OldBasePrivacy). A failure changes nothing and must not stop the app.
+    var trim = scope.ServiceProvider.GetRequiredService<IOptions<TerritorySettings>>().Value.TrimOldBases;
+    if (trim is "preview" or "apply")
+    {
+        try
+        {
+            var report = await scope.ServiceProvider.GetRequiredService<OldBasePrivacy>().RunAsync(trim == "apply");
+            app.Logger.LogInformation("Privacy trim of old bases ({Mode}): {Report}", trim, report);
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogError(ex, "Privacy trim of old bases failed. No base was changed.");
+        }
+    }
 }
 
 if (app.Environment.IsDevelopment())

@@ -14,6 +14,13 @@ public class TerritorySettings
     // base is shaped like the track (Strava-style). ~15m ≈ 30m wide ribbon.
     public double CorridorRadiusMeters { get; set; } = 15;
 
+    // Radius (m) hidden from bases around where an activity starts and ends, usually
+    // home (see PrivacyZones). 0 turns it off.
+    public double HiddenRadiusMeters { get; set; } = 200;
+
+    // One-time trim of bases older than that rule: "off", "preview" or "apply".
+    public string TrimOldBases { get; set; } = "off";
+
     // Bonus points for creating a new base.
     public int NewBaseBonus { get; set; } = 100;
 

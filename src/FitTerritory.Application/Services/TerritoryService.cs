@@ -15,6 +15,7 @@ public class TerritoryService : ITerritoryService
 
     private readonly IAppDbContext _db;
     private readonly IGeoService _geo;
+    private readonly PrivacyZones _zones;
     private readonly INotificationService _notifications;
     private readonly IReverseGeocoder _geocoder;
     private readonly TerritorySettings _cfg;
@@ -25,6 +26,7 @@ public class TerritoryService : ITerritoryService
     public TerritoryService(
         IAppDbContext db,
         IGeoService geo,
+        PrivacyZones zones,
         INotificationService notifications,
         IReverseGeocoder geocoder,
         IOptions<TerritorySettings> cfg,
@@ -32,39 +34,44 @@ public class TerritoryService : ITerritoryService
     {
         _db = db;
         _geo = geo;
+        _zones = zones;
         _notifications = notifications;
         _geocoder = geocoder;
         _cfg = cfg.Value;
         _activityCfg = activityCfg.Value;
     }
 
-    public async Task<string?> ResolveCityAsync(
-        IReadOnlyList<ActivityPoint> points, IReadOnlyList<int>? breaks = null)
+    public async Task<ClaimPlan> PlanClaimAsync(
+        Guid userId, IReadOnlyList<ActivityPoint> points, IReadOnlyList<int>? breaks = null)
     {
-        var claim = _geo.BuildTrackTerritory(points, _cfg.CorridorRadiusMeters, breaks);
-        if (claim == null) return null;
-        var center = claim.Centroid;
-        return await _geocoder.CityAsync(center.Y, center.X);
+        // The exact walked-track shape (corridor ribbon + interior fill for loops)...
+        var areas = _geo.BuildTrackTerritories(points, _cfg.CorridorRadiusMeters, breaks);
+        // ...without the places where the person starts and stops.
+        var zones = _zones.Around(userId,
+            points.Select(p => new Coordinate(p.Longitude, p.Latitude)).ToList(), breaks);
+        var visible = zones.Count == 0 ? areas : areas.SelectMany(a => _zones.Cut(a, zones))
+            .Where(a => _geo.PolygonAreaSqMeters(a) >= _cfg.MinRemainAreaSqM)
+            .OrderByDescending(a => a.Area).ToList();
+        if (visible.Count == 0) return new ClaimPlan(visible, areas.Count > 0, null);
+
+        var center = visible[0].Centroid;
+        return new ClaimPlan(visible, false, await _geocoder.CityAsync(center.Y, center.X));
     }
 
     public async Task<TerritoryResult?> ProcessLoopAsync(
-        Activity activity, IReadOnlyList<ActivityPoint> points, string? city)
+        Activity activity, IReadOnlyList<ActivityPoint> points, ClaimPlan plan)
     {
-        // The exact walked-track shape (corridor ribbon + interior fill for loops).
-        var claims = _geo.BuildTrackTerritories(points, _cfg.CorridorRadiusMeters, activity.RouteBreaks);
+        var (claims, _, city) = plan;
         if (claims.Count == 0) return null;
         if (claims.Count == 1) return await ClaimAsync(activity, claims[0], city);
 
-        // GPS gaps left separate areas. The largest always claims, as for any route. The
+        // GPS gaps or hidden places left separate areas. The largest always claims, as for any route. The
         // others claim when they hold enough walking to have been an activity of their own.
         var stretches = RouteGaps.Split(points, activity.RouteBreaks ?? Array.Empty<int>());
         TerritoryResult? main = null;
         for (int i = 0; i < claims.Count; i++)
         {
-            double walked = stretches
-                .Where(s => claims[i].Contains(_factory.CreatePoint(new Coordinate(s[0].Longitude, s[0].Latitude))))
-                .Sum(s => _geo.TotalDistanceMeters(s));
-            if (i > 0 && walked < _activityCfg.MinClaimDistanceMeters) continue;
+            if (i > 0 && WalkedInside(claims[i], stretches) < _activityCfg.MinClaimDistanceMeters) continue;
 
             var result = await ClaimAsync(activity, claims[i], city);
             // Later areas must see this one (names, merging with own bases).
@@ -73,6 +80,19 @@ public class TerritoryService : ITerritoryService
                 main = main == null ? result : main with { BonusPoints = main.BonusPoints + result.BonusPoints };
         }
         return main;
+    }
+
+    // Metres of the route inside an area.
+    private double WalkedInside(Polygon area, List<List<ActivityPoint>> stretches)
+    {
+        var inside = NetTopologySuite.Geometries.Prepared.PreparedGeometryFactory.Prepare(area);
+        double sum = 0;
+        foreach (var s in stretches)
+            for (int i = 1; i < s.Count; i++)
+                if (inside.Contains(_factory.CreatePoint(new Coordinate(
+                        (s[i - 1].Longitude + s[i].Longitude) / 2, (s[i - 1].Latitude + s[i].Latitude) / 2))))
+                    sum += _geo.Haversine(s[i - 1].Latitude, s[i - 1].Longitude, s[i].Latitude, s[i].Longitude);
+        return sum;
     }
 
     // Apply one connected area. The caller owns the transaction and the global lock.
@@ -140,7 +160,7 @@ public class TerritoryService : ITerritoryService
 
             // Walking through a base can split it: the owner keeps every piece.
             for (int i = 1; i < kept.Count; i++)
-                AddSplitBase(t, kept[i], i + 1, activity.Id, now);
+                AddSplitBase(_db, _geo, t, kept[i], i + 1, activity.Id, now);
         }
 
         // Merge the challenger's own touching bases + captured ground into one.
@@ -203,9 +223,9 @@ public class TerritoryService : ITerritoryService
 
         // One history entry per rival, so the timeline shows who lost ground.
         foreach (var c in captures)
-            AddHistory(survivor.Id, c.Base.OwnerUserId, activity.UserId, activity.Id, c.Overlap, action, now);
+            AddHistory(_db, survivor.Id, c.Base.OwnerUserId, activity.UserId, activity.Id, c.Overlap, action, now);
         if (!captured)
-            AddHistory(survivor.Id, null, activity.UserId, activity.Id, 0, action, now);
+            AddHistory(_db, survivor.Id, null, activity.UserId, activity.Id, 0, action, now);
 
         var rivalName = challenger?.Username ?? "A rival";
         foreach (var (t, fully, _) in captures)
@@ -230,7 +250,8 @@ public class TerritoryService : ITerritoryService
     private double TakenArea(Territory t, IReadOnlyList<Polygon> remaining) =>
         Math.Max(0, t.AreaSqM - remaining.Sum(_geo.PolygonAreaSqMeters));
 
-    private void AddSplitBase(Territory source, Polygon part, int number, Guid activityId, DateTime now)
+    internal static void AddSplitBase(IAppDbContext db, IGeoService geo,
+        Territory source, Polygon part, int number, Guid activityId, DateTime now)
     {
         var suffix = $" (part {number})";
         var name = source.Name.Length + suffix.Length <= 120 ? source.Name + suffix : source.Name;
@@ -241,7 +262,7 @@ public class TerritoryService : ITerritoryService
             SourceActivityId = source.SourceActivityId,
             Name = name,
             Polygon = part,
-            AreaSqM = _geo.PolygonAreaSqMeters(part),
+            AreaSqM = geo.PolygonAreaSqMeters(part),
             City = source.City,
             DistanceBand = source.DistanceBand,
             CapturedAt = source.CapturedAt,
@@ -250,14 +271,14 @@ public class TerritoryService : ITerritoryService
             CaptureCount = 0,
             Version = 1
         };
-        _db.Territories.Add(split);
-        AddHistory(split.Id, null, source.OwnerUserId, activityId, 0, "Split", now);
+        db.Territories.Add(split);
+        AddHistory(db, split.Id, null, source.OwnerUserId, activityId, 0, "Split", now);
     }
 
-    private void AddHistory(
-        Guid territoryId, Guid? previousOwnerId, Guid newOwnerId, Guid activityId,
+    private static void AddHistory(
+        IAppDbContext db, Guid territoryId, Guid? previousOwnerId, Guid newOwnerId, Guid activityId,
         double overlap, string action, DateTime now) =>
-        _db.Captures.Add(new Capture
+        db.Captures.Add(new Capture
         {
             Id = Guid.NewGuid(),
             TerritoryId = territoryId,

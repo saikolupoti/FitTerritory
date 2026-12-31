@@ -211,7 +211,7 @@ public class ActivityService : IActivityService
         // Resolved before the shared lock: a slow lookup must not block other users.
         bool tooManyGaps = breaks.Length > _cfg.MaxRouteGaps;
         bool canClaim = !tooManyGaps && activity.DistanceMeters >= _cfg.MinClaimDistanceMeters;
-        string? city = canClaim ? await _territories.ResolveCityAsync(points, breaks) : null;
+        var plan = canClaim ? await _territories.PlanClaimAsync(userId, points, breaks) : null;
 
         await _db.LockTerritoryClaimsAsync();
 
@@ -242,9 +242,9 @@ public class ActivityService : IActivityService
 
         // Open walks claim a ribbon; genuine loops also fill the enclosed area.
         TerritoryResult? territory = null;
-        if (canClaim)
+        if (plan != null)
         {
-            territory = await _territories.ProcessLoopAsync(activity, points, city);
+            territory = await _territories.ProcessLoopAsync(activity, points, plan);
             if (territory != null)
                 earned += territory.BonusPoints;
         }
@@ -253,6 +253,8 @@ public class ActivityService : IActivityService
         {
             var reason = !canClaim
                 ? $"No territory claimed: the accepted distance is below the {_cfg.MinClaimDistanceMeters:0.##} m minimum. Open routes count too; a loop is not required."
+                : plan is { HiddenAll: true }
+                ? "No territory claimed: to keep your home private, the area around where you start and finish never becomes a base, and this route stayed inside it. Your distance and points still count."
                 : "No territory claimed: a usable territory could not be formed from the accepted route.";
             note = string.IsNullOrEmpty(note) ? reason : $"{note} {reason}";
         }

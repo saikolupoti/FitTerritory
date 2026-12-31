@@ -35,6 +35,7 @@ public class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("ConnectionStrings:Default", DatabaseFactAttribute.Connection);
         builder.UseSetting("RateLimits:AuthPerMinute", "10000");
         builder.UseSetting("Territory:SharedWindowSeconds", "-1"); // capture immediately
+        builder.UseSetting("Territory:HiddenRadiusMeters", "0"); // simple shapes; see PrivacyTests
         foreach (var (key, value) in Settings) builder.UseSetting(key, value);
         builder.ConfigureTestServices(services =>
         {
@@ -122,6 +123,9 @@ public sealed class Place
         }
         return points;
     }
+
+    public (double Lat, double Lng) At(double x, double y) =>
+        (_lat + y / 111_195, _lng + x / (111_195 * Math.Cos(_lat * Math.PI / 180)));
 
     private object Point((double X, double Y) at, DateTime time) => new
     {

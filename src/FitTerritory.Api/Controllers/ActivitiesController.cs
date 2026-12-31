@@ -19,11 +19,14 @@ public class ActivitiesController : ControllerBase
 
     private readonly IActivityService _activities;
     private readonly ActivitySettings _settings;
+    private readonly TerritorySettings _territory;
 
-    public ActivitiesController(IActivityService activities, IOptions<ActivitySettings> settings)
+    public ActivitiesController(IActivityService activities,
+        IOptions<ActivitySettings> settings, IOptions<TerritorySettings> territory)
     {
         _activities = activities;
         _settings = settings.Value;
+        _territory = territory.Value;
     }
 
     [HttpGet("rules")]
@@ -36,7 +39,8 @@ public class ActivitiesController : ControllerBase
         _settings.SpeedWindowSeconds,
         _settings.MaxJumpSpeedMps,
         _settings.RouteGapSeconds,
-        _settings.RouteGapMeters
+        _settings.RouteGapMeters,
+        _territory.HiddenRadiusMeters
     });
 
     [HttpGet("summary")]
