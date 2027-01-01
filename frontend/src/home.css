@@ -103,6 +103,9 @@
 [data-theme="dark"] .radar i { border-color: #C4B5FD; }
 @keyframes radar { from { transform: scale(.12); opacity: 1; } 60% { opacity: .85; } to { transform: scale(1); opacity: 0; } }
 .home2-map .land-tag { z-index: 2; }
+/* Rivals' names are smaller, so they do not hide the land and the radar */
+.home2-map .land-tag:not(.mine) { gap: 5px; padding: 3px 9px 3px 3px; font-size: 12px; }
+.home2-map .land-tag:not(.mine) i { width: 20px; height: 20px; font-size: 11px; }
 @media (prefers-reduced-motion: reduce) {
   .radar i { animation: none; opacity: .6; }
   .radar i:nth-child(2) { transform: scale(.66); }
@@ -113,3 +116,11 @@
 .home2-map.rival::after, .home2-map.open::after { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(rgba(var(--shade), .34), transparent 42%, transparent 76%, rgba(var(--shade), .22)); }
 .home2-map.rival { --shade: 109, 40, 217; }
 .home2-map.open { --shade: 22, 130, 60; }
+
+/* The person's own place on the Home map */
+.home2-map .land-tag.here-tag { z-index: 2; padding: 2px 9px; font-size: 12px; color: #1557b8; }
+[data-theme="dark"] .home2-map .land-tag.here-tag { color: #9cc5ff; }
+.here-pulse { width: 46px; height: 46px; pointer-events: none; }
+.here-pulse i { display: block; height: 100%; border-radius: 50%; background: rgba(29, 116, 245, .4); animation: here 2.4s ease-out infinite; }
+@keyframes here { from { transform: scale(.35); opacity: 1; } to { transform: scale(1); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .here-pulse i { animation: none; opacity: .6; } }
