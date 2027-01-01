@@ -95,15 +95,30 @@ public class ProgressService : IProgressService
     public async Task RecordAsync(User user, int points, DateOnly day)
     {
         var week = LocalDay.WeekOf(day);
-        var score = await _db.WeeklyScores.FindAsync(user.Id, week);
-        if (score == null)
+        // One query, because every other player's save waits while this runs.
+        var groups = await _db.WeeklyScores.Where(s => s.WeekStart == week)
+            .GroupBy(s => s.GroupNumber)
+            .Select(g => new
+            {
+                Number = g.Key,
+                Players = g.Count(),
+                Mine = g.Any(s => s.UserId == user.Id),
+                MyPoints = g.Sum(s => s.UserId == user.Id ? s.Points : 0)
+            })
+            .ToListAsync();
+
+        var score = new WeeklyScore { UserId = user.Id, WeekStart = week };
+        if (groups.FirstOrDefault(g => g.Mine) is { } mine)
         {
-            var groups = await _db.WeeklyScores.Where(s => s.WeekStart == week)
-                .GroupBy(s => s.GroupNumber).Select(g => new { Number = g.Key, Players = g.Count() })
-                .ToListAsync();
-            int open = groups.Where(g => g.Players < GroupSize).Select(g => g.Number)
+            score.GroupNumber = mine.Number;
+            score.Points = mine.MyPoints;
+            _db.WeeklyScores.Attach(score);
+        }
+        else
+        {
+            score.GroupNumber = groups.Where(g => g.Players < GroupSize).Select(g => g.Number)
                 .DefaultIfEmpty(groups.Count == 0 ? 1 : groups.Max(g => g.Number) + 1).Min();
-            _db.WeeklyScores.Add(score = new WeeklyScore { UserId = user.Id, WeekStart = week, GroupNumber = open });
+            _db.WeeklyScores.Add(score);
         }
         score.Points += points;
     }
