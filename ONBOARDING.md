@@ -315,6 +315,8 @@ Errors look like `{ "error": "message" }`.
 - `loopHint.js` guides people back to their start. Its distance follows `LoopClosureMeters` in `GeoService.cs`; change both together.
 - The weekly goal (`WeekGoal.jsx`, 1 to 100 km, picked with `Wheel.jsx`) and "guide seen" are kept on the device only, not on the server.
 - The maps' locate button is `locateControl.js`, not MapLibre's own: that one waits for a new GPS reading even when the position is known.
+- The map library is most of the code, so `mapPages.jsx` loads it separately and fetches it in the background. Do not import `maplibre-gl`, `MapView`, `Record` or `PreviewMap` from other screens.
+- Files under `/assets` are cached for a year because their names change with their content; `index.html` is checked on every visit.
 - `glass.css` holds the glass look for buttons, menus and floating panels, and the shadows that raise blocks off the page. It loads last, from `main.jsx`. Text and lists stay on solid backgrounds.
 - Maps look for the person at once (`location.js`), without waiting for map tiles. Phones can restart a page's graphics, so read map sources through `mapSource` and redraw on every `style.load`.
 - Only one tab per account can record, enforced with the Web Locks API.

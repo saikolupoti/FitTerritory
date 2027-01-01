@@ -69,6 +69,7 @@
 .territory-preview-error > svg { color: var(--primary); flex: none; }
 .territory-preview-error p { flex: 1; min-width: 160px; }
 .territory-preview-empty { padding: 36px 24px; text-align: center; display: grid; justify-items: center; gap: 8px; }
+.territory-preview-failed { padding-top: 104px; } /* below the area label */
 .territory-preview-empty-icon { color: var(--green); }
 .territory-preview-empty h3 { font-size: 18px; }
 .territory-preview-empty p { max-width: 36ch; font-size: 16px; color: var(--muted); }

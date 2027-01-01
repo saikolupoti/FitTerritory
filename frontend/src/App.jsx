@@ -6,14 +6,15 @@ import { api } from './api';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 import Home from './pages/Home.jsx';
-import MapView from './pages/MapView.jsx';
-import Record from './pages/Record.jsx';
+import { MapView, Record, fetchMapPages } from './mapPages';
+import './map-screens.css'; // here, not with the pages, so it stays before the theme styles
 import Leaderboard from './pages/Leaderboard.jsx';
 import MyBases from './pages/MyBases.jsx';
 import Notifications from './pages/Notifications.jsx';
 import Profile from './pages/Profile.jsx';
 import Progress from './pages/Progress.jsx';
 import Icon from './components/Icon.jsx';
+import LoadGuard from './components/LoadGuard.jsx';
 
 function RequireAuth({ children }) {
   const { isAuthed } = useAuth();
@@ -24,6 +25,9 @@ function RequireAuth({ children }) {
 
 // Which of the five phone tabs the lens rests on. Record is always lit, so it has none.
 const TABS = { '/': 0, '/map': 1, '/bases': 3, '/leaderboard': 3, '/profile': 4 };
+
+// An empty map while the map's code is on its way.
+const emptyMap = <div className="map-page" role="status" aria-label="Loading map" />;
 
 function Shell({ children }) {
   const { mode, effective, cycle } = useTheme();
@@ -47,6 +51,8 @@ function Shell({ children }) {
     const id = setInterval(poll, 20000);
     return () => { active = false; clearInterval(id); };
   }, []);
+
+  useEffect(fetchMapPages, []);
 
   return (
     <div className="app">
@@ -108,8 +114,8 @@ export default function App() {
       <Route path="/register" element={<Register />} />
 
       <Route path="/" element={<RequireAuth><Shell><Home key={user?.userId} /></Shell></RequireAuth>} />
-      <Route path="/map" element={<RequireAuth><Shell><MapView /></Shell></RequireAuth>} />
-      <Route path="/record" element={<RequireAuth><Shell><Record key={user?.userId} /></Shell></RequireAuth>} />
+      <Route path="/map" element={<RequireAuth><Shell><LoadGuard key="map"><MapView waiting={emptyMap} /></LoadGuard></Shell></RequireAuth>} />
+      <Route path="/record" element={<RequireAuth><Shell><LoadGuard key="record"><Record key={user?.userId} waiting={emptyMap} /></LoadGuard></Shell></RequireAuth>} />
       <Route path="/leaderboard" element={<RequireAuth><Shell><Leaderboard /></Shell></RequireAuth>} />
       <Route path="/bases" element={<RequireAuth><Shell><MyBases /></Shell></RequireAuth>} />
       <Route path="/profile" element={<RequireAuth><Shell><Profile /></Shell></RequireAuth>} />

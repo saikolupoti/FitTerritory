@@ -130,7 +130,17 @@ app.UseCors(WebCors);
 // Serve the compiled React app (copied into wwwroot) from the same origin as the
 // API, so no CORS or separate frontend host is needed in production.
 app.UseDefaultFiles();
-app.UseStaticFiles();
+var webFiles = new StaticFileOptions
+{
+    OnPrepareResponse = context =>
+    {
+        // Built files have a new name whenever they change, so browsers can keep them. Everything
+        // else, above all index.html, is checked on each visit to pick up a new version.
+        bool built = context.Context.Request.Path.StartsWithSegments("/assets");
+        context.Context.Response.Headers.CacheControl = built ? "public, max-age=31536000, immutable" : "no-cache";
+    }
+};
+app.UseStaticFiles(webFiles);
 
 app.UseAuthentication();
 app.UseAuthorization();
@@ -139,6 +149,6 @@ app.UseRateLimiter(); // after authentication: activity limits are per user
 app.MapControllers();
 
 // Client-side routes (e.g. /record, /bases) fall back to the SPA entry point.
-app.MapFallbackToFile("index.html");
+app.MapFallbackToFile("index.html", webFiles);
 
 app.Run();

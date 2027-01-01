@@ -9,7 +9,6 @@ import useMapSheet from '../components/useMapSheet.js';
 import { basemapStyle, mapSource, restartable, applyBasemap, DEFAULT_CENTER, territoriesToGeoJSON, addTerritoryLayers, attachTerritoryPopup, playerFrame, setMe, frameMe } from '../mapConfig';
 import { LocateControl } from '../locateControl';
 import { lastPlace, locationProblem, roughNote, watchMe } from '../location';
-import '../map-screens.css';
 
 export default function MapView() {
   const { user } = useAuth();

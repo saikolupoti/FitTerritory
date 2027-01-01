@@ -18,7 +18,6 @@ import {
 import { loopHint } from '../loopHint';
 import { LocateControl } from '../locateControl';
 import { lastPlace, locationProblem, roughNote, watchMe } from '../location';
-import '../map-screens.css';
 
 function pathMeters(coords) {
   let meters = 0;

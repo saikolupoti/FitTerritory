@@ -1,26 +1,16 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { GOAL_MAX, GOAL_MIN, readGoal, weekDays } from '../week';
+import { GOAL_MAX, GOAL_MIN, readGoal } from '../week';
 import Modal from './Modal';
 import { SkeletonBlock } from './Skeleton';
 import Wheel from './Wheel';
 
 const km = (value) => value.toLocaleString(undefined, { maximumFractionDigits: 1 });
 
-// The server adds up one day at a time. Earlier days are asked for again only after a new
-// activity, because these requests share a limit with saving a walk.
-let earlier = { key: '', meters: 0 };
-async function weekMeters(userId) {
-  const days = weekDays().map(([from, to]) => [from.toISOString(), to.toISOString()]);
-  const today = await api.activitySummary(...days.pop());
-  const key = `${userId} ${new Date().toDateString()} ${today.totalActivities}`;
-  if (earlier.key !== key) {
-    const past = await Promise.all(days.map((day) => api.activitySummary(...day)));
-    earlier = { key, meters: past.reduce((sum, day) => sum + day.todayDistanceMeters, 0) };
-  }
-  const sum = earlier.meters + today.todayDistanceMeters;
-  if (!Number.isFinite(sum)) { earlier = { key: '', meters: 0 }; throw new Error('The server returned incomplete information.'); }
-  return sum;
+async function weekMeters() {
+  const { thisWeek } = await api.progress();
+  if (!Number.isFinite(thisWeek?.distanceMeters)) throw new Error('The server returned incomplete information.');
+  return thisWeek.distanceMeters;
 }
 
 // Distance since Monday against a goal kept on this device.
@@ -33,7 +23,7 @@ export default function WeekGoal({ userId, refresh }) {
 
   useEffect(() => {
     let active = true;
-    weekMeters(userId).then((sum) => { if (active) { setMeters(sum); setFailed(false); } },
+    weekMeters().then((sum) => { if (active) { setMeters(sum); setFailed(false); } },
       () => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [userId, refresh]);
