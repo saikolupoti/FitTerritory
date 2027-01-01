@@ -8,6 +8,7 @@
   --glass-rim: inset 1px 1px 1px rgba(255, 255, 255, .95), inset -1px -1px 1px rgba(255, 255, 255, .55), 0 0 0 .5px rgba(70, 50, 20, .16);
   --glass-drop: 0 8px 26px rgba(40, 26, 8, .18);
   --glass-lens: rgba(196, 58, 0, .13);
+  --glass-lift: rgba(255, 255, 255, .5);
   --raise: inset 0 1px 0 #fff, 0 0 0 .5px rgba(70, 50, 20, .1), 0 2px 4px rgba(60, 40, 15, .06), 0 10px 22px rgba(60, 40, 15, .1);
   --raise-high: inset 0 1px 0 #fff, 0 0 0 .5px rgba(70, 50, 20, .12), 0 4px 8px rgba(60, 40, 15, .08), 0 18px 34px rgba(60, 40, 15, .17);
   --sink: inset 0 2px 5px rgba(60, 40, 15, .12);
@@ -24,6 +25,7 @@
   --glass-rim: inset 1px 1px 1px rgba(255, 255, 255, .24), inset -1px -1px 1px rgba(255, 255, 255, .1), 0 0 0 .5px rgba(0, 0, 0, .5);
   --glass-drop: 0 10px 28px rgba(0, 0, 0, .45);
   --glass-lens: rgba(255, 141, 82, .22);
+  --glass-lift: rgba(255, 255, 255, .16);
   --raise: inset 0 1px 0 rgba(255, 255, 255, .1), 0 0 0 .5px rgba(255, 255, 255, .06), 0 2px 4px rgba(0, 0, 0, .3), 0 10px 22px rgba(0, 0, 0, .38);
   --raise-high: inset 0 1px 0 rgba(255, 255, 255, .16), 0 0 0 .5px rgba(255, 255, 255, .1), 0 4px 8px rgba(0, 0, 0, .35), 0 18px 34px rgba(0, 0, 0, .5);
   --sink: inset 0 2px 5px rgba(0, 0, 0, .45);
@@ -155,6 +157,18 @@ button:disabled { box-shadow: none; }
     transform: translateX(calc(var(--tab, 0) * 100%)); transition: transform .38s cubic-bezier(.3, 1.35, .5, 1), opacity .2s;
   }
   .bottomnav[data-tab="none"]::before { opacity: 0; }
+  /* While a finger slides along the menu the lens lifts up and stays under it. */
+  .bottomnav { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .bottomnav.sliding::before {
+    opacity: 1; z-index: 1; pointer-events: none; background: var(--glass-lift);
+    box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, .75), inset -1.5px -1.5px 1px rgba(255, 255, 255, .4), 0 6px 18px rgba(20, 14, 6, .22);
+    transform: translateX(calc(var(--tab, 0) * 100%)) scale(1.14, 1.24); transition: transform .07s linear;
+  }
+  .bottomnav.sliding a, .bottomnav.sliding a:hover { background: transparent; color: var(--ink); }
+  .bottomnav.sliding a.under { z-index: 2; color: var(--primary); }
+  .bottomnav.sliding a .icon { transition: transform .18s ease; transform: none; }
+  .bottomnav.sliding a.under .icon { transform: scale(1.2); }
+  @media (prefers-reduced-motion: reduce) { .bottomnav::before, .bottomnav.sliding::before { transition: none; } }
   .rec-fab { box-shadow: inset 1px 1px 1px rgba(255, 255, 255, .5), inset -1px -1px 1px rgba(255, 255, 255, .2); }
 }
 @media (max-width: 420px) { .app { --head-space: 64px; } }
