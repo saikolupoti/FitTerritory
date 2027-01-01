@@ -8,6 +8,7 @@ import RouteThumb from '../components/RouteThumb.jsx';
 import 'maplibre-gl/dist/maplibre-gl.css'; // here, so it stays before the theme styles
 import LoadGuard from '../components/LoadGuard.jsx';
 import useHere from '../components/useHere.js';
+import { isFriend, useFriends } from '../friends';
 import { findTargets, landSize, metresText } from '../land';
 import { HomeMap } from '../mapPages';
 import { daysLeft, ordinal } from '../progress';
@@ -53,6 +54,7 @@ const face = (name) => (name || '?')[0].toUpperCase();
 
 // The one thing to do next: a rival's land to take, or new land to claim.
 function TargetCard({ target, known, isNew, more, onMore, where, onStart }) {
+  const friend = target && isFriend(target.base.ownerUserId);
   const owner = target?.base.ownerUsername || 'a rival';
   const [title, detail] = !known ? ['Finding your next target...', 'Looking at the land around you.']
     : target ? [`Take ${owner}'s land`, `${target.within ? "You're standing on it." : target.fromBase ? `${metresText(target.away)} from your base.` : `${metresText(target.away)} away.`} ${landSize(target.base.areaSqM)} to win.`]
@@ -61,7 +63,7 @@ function TargetCard({ target, known, isNew, more, onMore, where, onStart }) {
   return (
     <section className="target-card" aria-label="Today's target">
       <div className="target-top" aria-live="polite">
-        <span className={`face ${target ? '' : 'mine'}`} aria-hidden="true">{target ? face(target.base.ownerUsername) : <Icon name="loop" size={26} />}</span>
+        <span className={`face ${friend ? 'friend' : target ? '' : 'mine'}`} aria-hidden="true">{target ? face(target.base.ownerUsername) : <Icon name="loop" size={26} />}</span>
         <div><small>Today's target</small><h2>{title}</h2><p>{detail}</p></div>
         {more && <button type="button" className="ghost icon-button" onClick={onMore} aria-label="Show another target"><Icon name="refresh" /></button>}
       </div>
@@ -106,6 +108,7 @@ function ResourceNotice({ resource, label, retry, waiting }) {
 
 export default function Home() {
   const { user } = useAuth();
+  useFriends(); // shown again when they arrive
   const nav = useNavigate();
   const [resources, setResources] = useState(initialData);
   const [refresh, setRefresh] = useState(0);
@@ -210,7 +213,7 @@ export default function Home() {
   return (
     <main className="home2">
       <h1 className="sr-only">Home</h1>
-      <section className={`home2-map ${target ? 'rival' : 'open'}`} aria-label="Land near you">
+      <section className={`home2-map ${!target ? 'open' : isFriend(target.base.ownerUserId) ? 'friend' : 'rival'}`} aria-label="Land near you">
         <LoadGuard className="home-map-problem"><HomeMap bases={bases} mine={own} userId={user?.userId} here={here} target={target} example={known && noLand && !target} waiting={landMap} /></LoadGuard>
         {own.length > 0 && <Link to="/bases" className="map-chip"><strong>{landSize(own.reduce((sum, base) => sum + (base.areaSqM || 0), 0))}</strong>
           <span>is yours, {own.length.toLocaleString()} {own.length === 1 ? 'base' : 'bases'}</span></Link>}

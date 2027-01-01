@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FitTerritory.Application.Interfaces;
+using FitTerritory.Application.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -41,8 +42,11 @@ public class ApiFactory : WebApplicationFactory<Program>
         {
             services.RemoveAll<IReverseGeocoder>();
             services.AddSingleton<IReverseGeocoder>(new FakeGeocoder());
+            services.AddHttpClient<WebPushClient>().ConfigurePrimaryHttpMessageHandler(() => Pushes);
         });
     }
+
+    public FakePushService Pushes { get; } = new();
 
     private sealed class FakeGeocoder : IReverseGeocoder
     {
@@ -69,6 +73,21 @@ public class ApiFactory : WebApplicationFactory<Program>
             new AuthenticationHeaderValue("Bearer", auth.GetProperty("token").GetString());
         return new Player(client, name, auth.GetProperty("userId").GetGuid());
     }
+}
+
+// Stands in for the browsers' push services: nothing leaves the computer.
+public sealed class FakePushService : HttpMessageHandler
+{
+    public System.Collections.Concurrent.ConcurrentQueue<(string Url, string Authorization, byte[] Body)> Received { get; } = new();
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var url = request.RequestUri!.ToString();
+        Received.Enqueue((url, request.Headers.GetValues("Authorization").Single(), await request.Content!.ReadAsByteArrayAsync(ct)));
+        return new HttpResponseMessage(url.Contains("gone") ? System.Net.HttpStatusCode.Gone : System.Net.HttpStatusCode.Created);
+    }
+
+    protected override void Dispose(bool disposing) { } // shared by every client the factory makes
 }
 
 public sealed record Player(HttpClient Http, string Name, Guid Id)

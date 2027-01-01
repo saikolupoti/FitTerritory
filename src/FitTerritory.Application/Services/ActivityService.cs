@@ -277,7 +277,7 @@ public class ActivityService : IActivityService
         activity.CompletionReceiptJson = JsonSerializer.Serialize(receipt);
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
-        await _notifications.SendPendingPushesAsync();
+        _notifications.SendPendingPushes();
         return receipt;
     }
 

@@ -8,17 +8,16 @@ namespace FitTerritory.Application.Services;
 public class NotificationService : INotificationService
 {
     private readonly IAppDbContext _db;
-    private readonly IPushSender _push;
-    private readonly List<(string DeviceToken, string Title, string Body,
-        IReadOnlyDictionary<string, string> Data)> _pendingPushes = new();
+    private readonly PushQueue _push;
+    private readonly List<PushMessage> _pendingPushes = new();
 
-    public NotificationService(IAppDbContext db, IPushSender push)
+    public NotificationService(IAppDbContext db, PushQueue push)
     {
         _db = db;
         _push = push;
     }
 
-    public async Task NotifyAsync(
+    public void Notify(
         Guid userId, string type, string title, string body, Guid? territoryId = null)
     {
         var notification = new Notification
@@ -35,26 +34,15 @@ public class NotificationService : INotificationService
         _db.Notifications.Add(notification);
         // Saved by the caller's SaveChangesAsync (same unit of work as the capture).
 
-        // Queue device delivery until the caller commits the capture transaction.
-        var deviceToken = await _db.Users
-            .Where(u => u.Id == userId)
-            .Select(u => u.DeviceToken)
-            .FirstOrDefaultAsync();
-
-        if (!string.IsNullOrWhiteSpace(deviceToken))
-        {
-            var data = new Dictionary<string, string> { ["type"] = type };
-            if (territoryId is { } tid) data["territoryId"] = tid.ToString();
-            _pendingPushes.Add((deviceToken, title, body, data));
-        }
+        bool friends = type.StartsWith("Friend", StringComparison.Ordinal);
+        _pendingPushes.Add(new PushMessage(userId, friends ? PushKind.Friends : PushKind.Land, title, body,
+            friends ? "/leaderboard" : territoryId is { } id ? $"/map?base={id}" : "/alerts"));
     }
 
-    public async Task SendPendingPushesAsync()
+    public void SendPendingPushes()
     {
-        var pending = _pendingPushes.ToArray();
+        foreach (var message in _pendingPushes) _push.Add(message);
         _pendingPushes.Clear();
-        foreach (var push in pending)
-            await _push.SendAsync(push.DeviceToken, push.Title, push.Body, push.Data);
     }
 
     public async Task<IReadOnlyList<NotificationDto>> GetMineAsync(Guid userId, bool unreadOnly = false)

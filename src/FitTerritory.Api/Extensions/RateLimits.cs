@@ -12,11 +12,17 @@ public static class RateLimits
     public const string Auth = "auth";             // per client IP: password guessing, mass sign-up
     public const string Activities = "activities"; // per user: upload floods
 
+    public const string Social = "social";         // per user: friend requests, names, notification choices
+    public const string Invites = "invites";       // per client IP: guessing invite links
+
     public static IServiceCollection AddApiRateLimits(
         this IServiceCollection services, IConfiguration configuration)
     {
         int authLimit = configuration.GetValue("RateLimits:AuthPerMinute", 20);
         int activityLimit = configuration.GetValue("RateLimits:ActivitiesPerMinute", 120);
+
+        int socialLimit = configuration.GetValue("RateLimits:SocialPerMinute", 40);
+        int inviteLimit = configuration.GetValue("RateLimits:InvitesPerMinute", 30);
 
         return services.AddRateLimiter(options =>
         {
@@ -30,10 +36,14 @@ public static class RateLimits
                     new { error = "Too many requests. Wait a minute and try again." }, ct);
             };
             options.AddPolicy(Auth, http => PerMinute(ClientIp(http), authLimit));
-            options.AddPolicy(Activities, http => PerMinute(
-                http.User.FindFirstValue(JwtRegisteredClaimNames.Sub) ?? ClientIp(http), activityLimit));
+            options.AddPolicy(Activities, http => PerMinute(UserOrIp(http), activityLimit));
+            options.AddPolicy(Social, http => PerMinute(UserOrIp(http), socialLimit));
+            options.AddPolicy(Invites, http => PerMinute(ClientIp(http), inviteLimit));
         });
     }
+
+    private static string UserOrIp(HttpContext http) =>
+        http.User.FindFirstValue(JwtRegisteredClaimNames.Sub) ?? ClientIp(http);
 
     private static string ClientIp(HttpContext http) =>
         http.Connection.RemoteIpAddress?.ToString() ?? "unknown";

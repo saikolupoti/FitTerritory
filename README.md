@@ -16,7 +16,7 @@ Points, streaks and leaderboards reward consistency, not just distance.
 | Database         | PostgreSQL + PostGIS (local, or Supabase/Neon free)|
 | Auth             | JWT bearer                                          |
 | Web app          | React + Vite + MapLibre + OpenStreetMap             |
-| Push (later)     | Firebase Cloud Messaging                            |
+| Push             | Web push, built in (no account or key needed)       |
 | Cache (later)    | Redis (Upstash free)                                |
 
 ## Solution layout

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import { api } from '../api';
+import { feel } from '../feel';
+import { isFriend } from '../friends';
 import { useAuth } from '../auth.jsx';
 import { formatDuration, formatPace, winStory } from '../activityPresentation';
 import { cut, labelSpot, sweep, sweepEdge, takenLand } from '../land';
@@ -108,7 +110,7 @@ export default function WinStage({ result, coords, stage, onClose, onShare }) {
           setTaken(old.reduce((sum, land) => sum + land.areaSqM, 0));
           showBases(map, before.filter((land) => !old.includes(land)), user?.userId);
           glassLand(map, 'old-land', glassItems(old), { height: 1.2, opacity: 0.78 });
-          tag = landTag(map, labelSpot(old[0].boundary), { mark: story.rival[0].toUpperCase(), text: story.rival });
+          tag = landTag(map, labelSpot(old[0].boundary), { mark: story.rival[0].toUpperCase(), text: story.rival, friend: isFriend(old[0].ownerUserId) });
         }
         flat = await animate(1500, stopped, () => {}) < 8;
       } else if (!stopped()) {
@@ -157,6 +159,13 @@ export default function WinStage({ result, coords, stage, onClose, onShare }) {
     // One win is played once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result]);
+
+  const played = useRef(false);
+  useEffect(() => {
+    if (step === 'first' || played.current) return;
+    played.current = true;
+    feel('win');
+  }, [step]);
 
   useEffect(() => {
     if (step !== 'done') return;

@@ -3,6 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import maplibregl from 'maplibre-gl';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
+import { loadFriends, useFriends } from '../friends';
 import { useTheme } from '../theme.jsx';
 import Icon from '../components/Icon.jsx';
 import useMapSheet from '../components/useMapSheet.js';
@@ -15,10 +16,15 @@ export default function MapView() {
   const { user } = useAuth();
   const { effective } = useTheme();
   const location = useLocation();
-  const focus = location.state?.focus; // { id, lat, lng } when opened from a base card
+  const [params] = useSearchParams();
+  const baseId = params.get('base'); // set when opened from an alert
+  const [base, setBase] = useState(null); // that base; lat is missing when it no longer exists
+  const focus = location.state?.focus || (base?.id === baseId && base?.lat ? base : undefined); // { id, lat, lng } when opened from a base card
+  const finding = Boolean(baseId) && !location.state?.focus && base?.id !== baseId;
+  const friends = useFriends();
+  const shownRef = useRef([]); // what the map shows, to recolour it when friends change
   const focusLat = focus?.lat;
   const focusLng = focus?.lng;
-  const [params] = useSearchParams();
   const playerId = params.get('player'); // set when opened from the leaderboard
   const mapRef = useRef(null);
   const containerRef = useRef(null);
@@ -88,6 +94,16 @@ export default function MapView() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!baseId) return;
+    let active = true;
+    api.territory(baseId).then((found) => { if (active) setBase({ id: baseId, lat: found?.centerLat, lng: found?.centerLng }); })
+      .catch(() => { if (active) setBase({ id: baseId }); });
+    return () => { active = false; };
+  }, [baseId]);
+
+  useEffect(() => { if (ready) showBases(mapRef.current, shownRef.current, user?.userId); }, [friends, ready, user?.userId]);
+
   // Restyle the basemap without replacing the territory or GPS layers.
   useEffect(() => {
     const map = mapRef.current;
@@ -108,6 +124,7 @@ export default function MapView() {
         if (!isCurrent()) return;
         // A malformed ID in the address does not reach the API, which then answers with the page itself.
         if (!Array.isArray(found?.bases)) throw new Error('This player was not found.');
+        shownRef.current = found.bases;
         showBases(map, found.bases, user?.userId);
         setPlayer(found);
         setNearby(found.bases);
@@ -141,6 +158,7 @@ export default function MapView() {
       (near || []).forEach((t) => byId.set(t.id, t));
       (mine || []).forEach((t) => byId.set(t.id, t));
       const all = [...byId.values()];
+      shownRef.current = all;
       showBases(map, all, user?.userId);
       setNearby(near || []);
 
@@ -169,17 +187,18 @@ export default function MapView() {
   useEffect(() => {
     setPlayer(null);
     setNearby([]);
+    shownRef.current = [];
     showBases(mapRef.current, [], null);
   }, [playerId]);
 
-  const wantsMe = !playerId && !Number.isFinite(focusLat);
+  const wantsMe = !playerId && !finding && !Number.isFinite(focusLat);
   useEffect(() => { movedRef.current = false; }, [playerId, focusLat, focusLng]);
   const loadRef = useRef(load);
   loadRef.current = load;
   useEffect(() => {
-    if (ready) load({ keepView: wantsMe && movedRef.current });
+    if (ready && !finding) load({ keepView: wantsMe && movedRef.current });
     return () => { requestRef.current += 1; };
-  }, [ready, load, wantsMe]);
+  }, [ready, load, wantsMe, finding]);
 
   // Keep the dot on the person while the page is open, and centre on them when they are first
   // found or when a rough position becomes a good one. Not needed to look at one base or player.
@@ -217,6 +236,13 @@ export default function MapView() {
     mapRef.current?.flyTo({ center: [t.centerLng, t.centerLat], zoom: 16 });
   }
 
+  const [adding, setAdding] = useState(false);
+  async function addFriend() {
+    setAdding(true); setErr('');
+    try { await api.addFriend(playerId); await loadFriends(user.userId); }
+    catch (error) { setErr(error.message); }
+    setAdding(false);
+  }
   const isMe = playerId === user?.userId;
   const name = !playerId ? 'Bases near you' : isMe ? 'Your bases' : player ? `${player.username}'s bases` : 'Player bases';
   const count = `${nearby.length} ${nearby.length === 1 ? 'base' : 'bases'}`;
@@ -231,8 +257,12 @@ export default function MapView() {
           <h1>{name}</h1>
           <div className="legend">
             {(!playerId || isMe) && <span><i className="sw mine" /> Yours</span>}
-            {!isMe && <span><i className="sw rival" /> {player ? player.username : 'Rivals'}</span>}
+            {!playerId && friends.friends.size > 0 && <span><i className="sw friend" /> Friends</span>}
+            {!isMe && <span><i className={`sw ${friends.friends.has(playerId) ? 'friend' : 'rival'}`} /> {player ? player.username : 'Rivals'}</span>}
           </div>
+          {player && !isMe && (friends.friends.has(playerId) ? <span className="friend-state"><Icon name="check" size={16} /> Friends</span>
+            : friends.sent.has(playerId) ? <span className="friend-state"><Icon name="clock" size={16} /> Request sent</span>
+              : <button type="button" className="add-friend" onClick={addFriend} disabled={adding}><Icon name="plus" size={18} /> {friends.incoming.has(playerId) ? 'Accept friend' : 'Add friend'}</button>)}
           {playerId && <Link to="/map">Show bases around me</Link>}
         </div>
         <button className="icon-button end" onClick={() => load()} disabled={!ready || loading} aria-label="Refresh bases"><Icon name="refresh" /></button>
@@ -241,6 +271,7 @@ export default function MapView() {
       <div className="map-alerts">
         {err && <div className="notice error" role="alert">{err} {nearby.length > 0 && 'Previously loaded bases are still shown.'}</div>}
         {mapError && <div className="notice error" role="alert">{mapError}</div>}
+        {baseId && base?.id === baseId && !base.lat && <div className="notice" role="status">This land has changed since then. Here is what is near you now.</div>}
         {locationNote && <div className="notice" role="status">{locationNote}</div>}
       </div>
 
@@ -259,11 +290,11 @@ export default function MapView() {
           {empty && <p>{playerId && !isMe ? 'Their area appears here once they claim a base.'
             : 'Record a walk or run to claim your first territory. Open routes count too.'}</p>}
           {nearby.map((t) => {
-            const mine = t.ownerUserId === user?.userId;
+            const mine = t.ownerUserId === user?.userId, friend = friends.friends.has(t.ownerUserId);
             return (
               <button key={t.id} className="nearby-base" onClick={() => focusBase(t)}
-                aria-label={`Show ${t.name} on map, ${mine ? 'your base' : 'rival base'}`}>
-                <i className={`who ${mine ? 'mine' : ''}`} />
+                aria-label={`Show ${t.name} on map, ${mine ? 'your base' : friend ? "friend's base" : 'rival base'}`}>
+                <i className={`who ${mine ? 'mine' : friend ? 'friend' : ''}`} />
                 <span className="grow"><b>{t.name}</b><small>{mine ? 'You' : t.ownerUsername || 'Rival'}{t.city ? ` \u00b7 ${t.city}` : ''}</small></span>
                 <span className="area">{Math.round(t.areaSqM).toLocaleString()} m²</span>
               </button>

@@ -1,6 +1,7 @@
 import maplibregl from 'maplibre-gl';
+import { isFriend } from './friends.js';
 import { rimOf, shineOf } from './land.js';
-import { MINE_COLOR, RIVAL_COLOR, mapSource, territoriesToGeoJSON } from './mapConfig.js';
+import { FRIEND_COLOR, MINE_COLOR, RIVAL_COLOR, mapSource, territoriesToGeoJSON } from './mapConfig.js';
 
 const shape = (polygons) => ({ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: polygons } });
 const path = (points) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: points } });
@@ -30,24 +31,27 @@ export function flatLand(map, id, polygons, color, { fill = 0.34, line = 3, glow
 export const TILT = 45;
 
 const LOOK = {
-  true: { color: MINE_COLOR, rim: '#a7f3c5' },
-  false: { color: RIVAL_COLOR, rim: '#ddd2ff' },
+  mine: { color: MINE_COLOR, rim: '#a7f3c5' },
+  friend: { color: FRIEND_COLOR, rim: '#ffe9a8' },
+  rival: { color: RIVAL_COLOR, rim: '#ddd2ff' },
 };
+const kindOf = (item) => (item?.mine ? 'mine' : item?.friend ? 'friend' : 'rival');
 const RIM_PIXELS = 2.5;
 const metresPerPixel = (zoom) => 74_700 / 2 ** zoom;
 // A height that looks the same at every zoom: metres for a number of pixels.
 const pixels = (count) => ['interpolate', ['exponential', 0.5], ['zoom'],
   6, count * metresPerPixel(6), 20, count * metresPerPixel(20)];
 
-// Each item is { rings, mine, properties }.
+// Each item is { rings, mine, friend, properties }.
 function glassShapes(items, zoom) {
-  const piece = (part, mine, coordinates, properties) => ({ type: 'Feature',
-    properties: { ...properties, part, mine }, geometry: { type: 'MultiPolygon', coordinates } });
+  const piece = (part, kind, coordinates, properties) => ({ type: 'Feature',
+    properties: { ...properties, part, kind, mine: kind === 'mine', friend: kind === 'friend' }, geometry: { type: 'MultiPolygon', coordinates } });
   const size = metresPerPixel(zoom);
-  return { type: 'FeatureCollection', features: items.flatMap(({ rings, mine, properties }) => {
+  return { type: 'FeatureCollection', features: items.flatMap((item) => {
+    const { rings, properties } = item, kind = kindOf(item);
     const rim = rings.flatMap((ring) => rimOf(ring, RIM_PIXELS * size)).map((quad) => [quad]);
-    return [piece('block', mine, [rings], properties), ...(rim.length ? [piece('rim', mine, rim)] : []),
-      ...shineOf(rings).map((band) => piece('shine', mine, [band]))];
+    return [piece('block', kind, [rings], properties), ...(rim.length ? [piece('rim', kind, rim)] : []),
+      ...shineOf(rings).map((band) => piece('shine', kind, [band]))];
   }) };
 }
 
@@ -65,12 +69,13 @@ const follow = (map) => {
   });
 };
 
-// Land standing up like a plateau of coloured glass: green for the person's own, violet for rivals.
+// Land standing up like a plateau of coloured glass: green for the person's own, gold for friends,
+// violet for rivals.
 // `flat` is for phones that cannot draw this smoothly.
 export function glassLand(map, id, items, { height = 1, opacity = 0.66, flat = false } = {}) {
   if (!map?.style) return;
   if (flat) {
-    flatLand(map, id, items.map((item) => item.rings), LOOK[Boolean(items[0]?.mine)].color, { fill: 0.62, line: 4, glow: 26 });
+    flatLand(map, id, items.map((item) => item.rings), LOOK[kindOf(items[0])].color, { fill: 0.62, line: 4, glow: 26 });
     return;
   }
   follow(map);
@@ -81,7 +86,7 @@ export function glassLand(map, id, items, { height = 1, opacity = 0.66, flat = f
   removeLand(map, id);
   map.addSource(id, { type: 'geojson', tolerance: 0, data: glassShapes(items, zoom) });
   const before = above(map), top = 18 * height;
-  const look = (key) => ['case', ['get', 'mine'], LOOK.true[key], LOOK.false[key]];
+  const look = (key) => ['match', ['get', 'kind'], 'mine', LOOK.mine[key], 'friend', LOOK.friend[key], LOOK.rival[key]];
   const layer = (name, part, paint) => map.addLayer({ id: name, type: 'fill-extrusion', source: id, filter: ['==', ['get', 'part'], part], paint }, before);
   const smooth = { 'fill-extrusion-opacity-transition': { duration: 1200 } };
   layer(id, 'block', { ...smooth, 'fill-extrusion-color': look('color'), 'fill-extrusion-height': pixels(top), 'fill-extrusion-opacity': opacity });
@@ -91,7 +96,7 @@ export function glassLand(map, id, items, { height = 1, opacity = 0.66, flat = f
 
 const ringsOf = (base) => [base.boundary, ...(base.holes || [])];
 export const glassItems = (bases, userId) => bases.filter((base) => base.boundary?.length >= 4).map((base) => ({
-  rings: ringsOf(base), mine: base.ownerUserId === userId,
+  rings: ringsOf(base), mine: base.ownerUserId === userId, friend: isFriend(base.ownerUserId),
   properties: { id: base.id, name: base.name, owner: base.ownerUsername || 'Unknown' },
 }));
 
@@ -112,9 +117,9 @@ export function guideLine(map, id, points, color) {
 }
 
 // A glass label with a round initial, like the faces in the app. Names come from players, so only as text.
-export function landTag(map, at, { mark, text, mine = false }) {
+export function landTag(map, at, { mark, text, mine = false, friend = false }) {
   const element = document.createElement('div');
-  element.className = `land-tag ${mine ? 'mine' : ''}`;
+  element.className = `land-tag ${mine ? 'mine' : friend ? 'friend' : ''}`;
   const face = document.createElement('i'), label = document.createElement('span');
   face.textContent = mark; label.textContent = text;
   element.append(face, label);

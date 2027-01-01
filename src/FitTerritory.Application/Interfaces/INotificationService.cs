@@ -5,7 +5,7 @@ namespace FitTerritory.Application.Interfaces;
 public interface INotificationService
 {
     // Stage a notification in the caller's unit of work.
-    Task NotifyAsync(
+    void Notify(
         Guid userId,
         string type,
         string title,
@@ -13,7 +13,8 @@ public interface INotificationService
         Guid? territoryId = null);
 
     // Call only after committing the unit of work; push must not announce rolled-back captures.
-    Task SendPendingPushesAsync();
+    // They are delivered in the background, so nobody waits for them.
+    void SendPendingPushes();
 
     Task<IReadOnlyList<NotificationDto>> GetMineAsync(Guid userId, bool unreadOnly = false);
 

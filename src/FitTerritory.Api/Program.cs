@@ -44,6 +44,11 @@ builder.Services.AddHttpClient<IReverseGeocoder, ReverseGeocoder>(c =>
     c.Timeout = TimeSpan.FromSeconds(4);
 });
 
+// Web push: see WebPushClient. Never follow a redirect to an address that was not checked.
+builder.Services.AddHttpClient<WebPushClient>(c => c.Timeout = TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHostedService<PushWorker>();
+
 builder.Services.AddControllers();
 
 // Safe over HTTPS here: the token travels in a header the browser never attaches

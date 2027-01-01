@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { timeAgo } from '../activityPresentation';
 import Icon from '../components/Icon.jsx';
 import { SkeletonRows } from '../components/Skeleton.jsx';
 
 export default function Notifications() {
+  const nav = useNavigate();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
@@ -28,6 +30,12 @@ export default function Notifications() {
       await api.markRead(id);
       setItems((prev) => prev.map((n) => n.id === id ? { ...n, isRead: true } : n));
     } catch (ex) { setErr(ex.message); }
+  }
+
+  const placeOf = (alert) => (/^Friend/.test(alert.type) ? '/leaderboard' : alert.territoryId ? `/map?base=${alert.territoryId}` : '');
+  function open(alert) {
+    if (!alert.isRead) readOne(alert.id);
+    if (placeOf(alert)) nav(placeOf(alert));
   }
 
   async function readAll() {
@@ -55,10 +63,11 @@ export default function Notifications() {
 
       <ul className="rows">
         {items.map((n) => {
-          const Row = n.isRead ? 'div' : 'button';
+          const usable = !n.isRead || placeOf(n);
+          const Row = usable ? 'button' : 'div';
           return <li key={n.id}>
-            <Row className={`row-button alert-row ${n.isRead ? '' : 'unread'}`} onClick={n.isRead ? undefined : () => readOne(n.id)}>
-              <span className="alert-icon"><Icon name={/Captured/.test(n.type) ? 'bases' : 'info'} size={22} /></span>
+            <Row className={`row-button alert-row ${n.isRead ? '' : 'unread'}`} onClick={usable ? () => open(n) : undefined}>
+              <span className="alert-icon"><Icon name={/Captured/.test(n.type) ? 'bases' : /^Friend/.test(n.type) ? 'users' : 'info'} size={22} /></span>
               <span className="grow"><strong>{n.title}</strong><span>{n.body}</span>
                 <time dateTime={n.createdAt}>{timeAgo(n.createdAt)}</time></span>
               {!n.isRead && <span className="dot" role="img" aria-label="Unread" />}
@@ -66,6 +75,7 @@ export default function Notifications() {
           </li>;
         })}
       </ul>
+      <Link className="button-link clear" to="/settings"><Icon name="settings" /> Notifications on your phone</Link>
     </div>
   );
 }

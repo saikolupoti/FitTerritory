@@ -88,7 +88,7 @@ public class OldBasePrivacy
         }
 
         foreach (var owner in owners)
-            await _notifications.NotifyAsync(owner, "BasesHidden", "Your bases are more private now",
+            _notifications.Notify(owner, "BasesHidden", "Your bases are more private now",
                 "The area around where your walks start and finish is no longer part of your bases. Your points have not changed.");
 
         if (apply) await _db.SaveChangesAsync();

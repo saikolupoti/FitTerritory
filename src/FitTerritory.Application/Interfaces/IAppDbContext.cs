@@ -15,8 +15,19 @@ public interface IAppDbContext
     DbSet<Notification> Notifications { get; }
     DbSet<WeeklyScore> WeeklyScores { get; }
 
+    DbSet<Friendship> Friendships { get; }
+    DbSet<UserBlock> UserBlocks { get; }
+    DbSet<RivalScore> RivalScores { get; }
+    DbSet<PushSubscription> PushSubscriptions { get; }
+    DbSet<PushSettings> PushSettings { get; }
+    DbSet<PushKey> PushKeys { get; }
+
     Task<IDbContextTransaction> BeginTransactionAsync();
     Task LockActivityAsync(Guid activityId);
     Task LockTerritoryClaimsAsync();
+    Task LockPairAsync(Guid low, Guid high);
+
+    // Does nothing when there already is one.
+    Task AddPushKeyAsync(PushKey key);
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

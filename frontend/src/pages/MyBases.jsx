@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
+import { useAuth } from '../auth.jsx';
+import { isUnnamed } from '../names';
 import { formatDuration, formatPace, timeAgo } from '../activityPresentation';
 import BaseTabs from '../components/BaseTabs';
 import BaseThumb from '../components/BaseThumb';
 import RouteThumb from '../components/RouteThumb';
 import Icon from '../components/Icon';
 import Modal from '../components/Modal';
+import NameLand from '../components/NameLand';
 import ShareCard from '../components/ShareCard';
 import { SkeletonRows } from '../components/Skeleton';
 
@@ -17,7 +20,10 @@ function formatDate(value, withTime = false) {
 }
 
 export default function MyBases() {
+  const { user } = useAuth();
   const nav = useNavigate();
+  const [lost, setLost] = useState([]);
+  const [naming, setNaming] = useState(null);
   const location = useLocation();
   const [tab, setTab] = useState(location.state?.tab === 'walks' ? 'walks' : 'bases');
   const [bases, setBases] = useState(null);
@@ -51,6 +57,14 @@ export default function MyBases() {
     }).finally(() => {
       if (active) setLoading(false);
     });
+    return () => { active = false; };
+  }, [tab, version]);
+
+  useEffect(() => {
+    if (tab !== 'bases') return;
+    let active = true;
+    api.lostLand().then((list) => { if (active) setLost(Array.isArray(list) ? list : []); })
+      .catch((error) => console.warn('Lost land could not be loaded.', error.message));
     return () => { active = false; };
   }, [tab, version]);
 
@@ -91,6 +105,13 @@ export default function MyBases() {
           <button onClick={() => nav('/record', { state: { activityType: 0 } })}>Start a walk <Icon name="arrow-right" size={18} /></button>
         </div>}
         {bases?.length > 0 && <p className="list-total"><strong>{Math.round(held).toLocaleString()} m²</strong> held across {bases.length} {bases.length === 1 ? 'base' : 'bases'}</p>}
+        {lost.length > 0 && <ul className="rows" aria-label="Land you lost">
+          {lost.map((land) => <li key={land.territoryId + land.at} className="lost-row">
+            <span className="face" aria-hidden="true"><Icon name="bases" size={22} /></span>
+            <span className="grow"><strong>{land.name && !isUnnamed(land.name) ? land.name : 'Your land'}</strong><span>{land.rivalUsername} took it {timeAgo(land.at).toLowerCase()}</span></span>
+            <button onClick={() => nav('/map', { state: { focus: { id: land.territoryId, lat: land.lat, lng: land.lng } } })}>Win back</button>
+          </li>)}
+        </ul>}
         <ul className="rows">
           {bases?.map((base) => <li key={base.id}>
             <div className="base-row">
@@ -106,6 +127,8 @@ export default function MyBases() {
                 {openId === base.id ? 'Hide' : 'History'}
               </button>
             </div>
+            <button className={`name-button ${isUnnamed(base.name) ? 'new' : ''}`} aria-label={`${isUnnamed(base.name) ? 'Name' : 'Rename'} ${base.name}`} onClick={() => setNaming(base)}>
+              <Icon name="edit" size={16} /> {isUnnamed(base.name) ? 'Name it' : 'Rename'}</button>
             {openId === base.id && <div className="base-history">
               {historyLoading && <p role="status">Loading history...</p>}
               {historyError && <p className="error" role="alert">{historyError} Close and reopen history to retry.</p>}
@@ -142,6 +165,8 @@ export default function MyBases() {
         {walks?.length > 0 && <p className="list-note">Showing your latest {walks.length}</p>}
       </>}
 
+      {naming && <NameLand land={naming} username={user?.username} onClose={() => setNaming(null)} onSaved={(saved) => {
+        setBases((list) => list.map((base) => (base.id === saved.id ? { ...base, name: saved.name } : base))); setNaming(null); }} />}
       {detail && <Modal title={formatDate(detail.endTime || detail.startTime)} onClose={() => setDetail(null)}>
         <div className="history-detail-heading"><Icon name={detail.activityType === 1 ? 'run' : 'walk'} />
           <h3>{detail.activityType === 1 ? 'Run' : 'Walk'} saved</h3>

@@ -19,9 +19,6 @@ public static class DependencyInjection
 
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
-        // Free default push sender (logs). Replace with an FCM sender later.
-        services.AddScoped<IPushSender, LoggingPushSender>();
-
         return services;
     }
 }

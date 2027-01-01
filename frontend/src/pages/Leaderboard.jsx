@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
 import BaseTabs from '../components/BaseTabs.jsx';
+import Friends from '../components/Friends.jsx';
 import Icon from '../components/Icon.jsx';
 import { SkeletonRows } from '../components/Skeleton.jsx';
 import WeeklyGroup from '../components/WeeklyGroup.jsx';
@@ -15,16 +16,16 @@ const METRICS = [
 
 export default function Leaderboard() {
   const location = useLocation();
-  const [weekly, setWeekly] = useState(location.state?.weekly === true); // opened from Home
+  const [view, setView] = useState(location.state?.weekly === true ? 'weekly' : 'friends'); // weekly when opened from Home
   return (
     <div className="wrap stack">
       <h1 className="title">Leaderboard</h1>
       <BaseTabs active="board" />
-      <div className="theme-seg" role="group" aria-label="Leaderboard period">
-        <button className={weekly ? '' : 'active'} aria-pressed={!weekly} onClick={() => setWeekly(false)}>All time</button>
-        <button className={weekly ? 'active' : ''} aria-pressed={weekly} onClick={() => setWeekly(true)}>Weekly group</button>
+      <div className="theme-seg board-views" role="group" aria-label="Leaderboard view">
+        {[['friends', 'Friends'], ['weekly', 'Weekly group'], ['all', 'All time']].map(([key, label]) => (
+          <button key={key} className={view === key ? 'active' : ''} aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>))}
       </div>
-      {weekly ? <WeeklyGroup /> : <AllTime />}
+      {view === 'friends' ? <Friends /> : view === 'weekly' ? <WeeklyGroup /> : <AllTime />}
     </div>
   );
 }

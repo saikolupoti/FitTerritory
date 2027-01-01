@@ -26,6 +26,12 @@ public interface ITerritoryService
     // A player and their bases for the map, or null when there is no such player.
     Task<PlayerTerritories?> GetPlayerAsync(Guid userId);
 
+    // Give an own base a name that everyone sees on the map.
+    Task<TerritorySummary> RenameAsync(Guid userId, Guid territoryId, string name);
+
+    // Land rivals took in the last two weeks that the player has not answered yet.
+    Task<IReadOnlyList<LostLand>> GetLostAsync(Guid userId);
+
     // Ownership timeline (created / captured / defended) for a base.
     Task<IReadOnlyList<CaptureHistoryItem>> GetHistoryAsync(Guid territoryId);
 }

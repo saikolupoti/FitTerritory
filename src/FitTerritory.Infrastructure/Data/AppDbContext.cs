@@ -19,6 +19,13 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<WeeklyScore> WeeklyScores => Set<WeeklyScore>();
 
+    public DbSet<Friendship> Friendships => Set<Friendship>();
+    public DbSet<UserBlock> UserBlocks => Set<UserBlock>();
+    public DbSet<RivalScore> RivalScores => Set<RivalScore>();
+    public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
+    public DbSet<PushSettings> PushSettings => Set<PushSettings>();
+    public DbSet<PushKey> PushKeys => Set<PushKey>();
+
     public Task<IDbContextTransaction> BeginTransactionAsync() =>
         Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
 
@@ -39,6 +46,17 @@ public class AppDbContext : DbContext, IAppDbContext
         // Also protects reward/streak updates across different activities for one user.
         return Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(1179931218, 1)");
     }
+
+    // Two people can add each other at the same moment; the pair may not have a row yet.
+    public Task LockPairAsync(Guid low, Guid high)
+    {
+        RequireTransaction();
+        return Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({$"friends {low:D} {high:D}"}, 0))");
+    }
+
+    public Task AddPushKeyAsync(PushKey key) => Database.ExecuteSqlInterpolatedAsync(
+        $"INSERT INTO \"PushKeys\" (\"Id\", \"PublicKey\", \"PrivateKey\") VALUES ({key.Id}, {key.PublicKey}, {key.PrivateKey}) ON CONFLICT DO NOTHING");
 
     private void RequireTransaction()
     {
@@ -62,6 +80,8 @@ public class AppDbContext : DbContext, IAppDbContext
             e.HasIndex(u => u.Email).IsUnique();
             e.Property(u => u.Username).HasMaxLength(50).IsRequired();
             e.Property(u => u.Email).HasMaxLength(200).IsRequired();
+            e.Property(u => u.InviteCode).HasMaxLength(20);
+            e.HasIndex(u => u.InviteCode).IsUnique();
         });
 
         builder.Entity<Activity>(e =>
@@ -137,6 +157,49 @@ public class AppDbContext : DbContext, IAppDbContext
                 .HasForeignKey(s => s.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
+
+        builder.Entity<Friendship>(e =>
+        {
+            e.HasKey(f => new { f.LowId, f.HighId });
+            e.HasIndex(f => f.HighId);
+            e.HasOne<User>().WithMany().HasForeignKey(f => f.LowId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(f => f.HighId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<UserBlock>(e =>
+        {
+            e.HasKey(b => new { b.UserId, b.BlockedUserId });
+            e.HasOne<User>().WithMany().HasForeignKey(b => b.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(b => b.BlockedUserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<RivalScore>(e =>
+        {
+            e.HasKey(r => new { r.WinnerId, r.LoserId });
+            e.HasIndex(r => r.LoserId);
+            e.Property(r => r.LastBaseName).HasMaxLength(120);
+            e.HasOne<User>().WithMany().HasForeignKey(r => r.WinnerId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(r => r.LoserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<PushSubscription>(e =>
+        {
+            e.HasKey(s => s.Id);
+            e.HasIndex(s => s.UserId);
+            e.HasIndex(s => s.Endpoint).IsUnique();
+            e.Property(s => s.Endpoint).HasMaxLength(1000).IsRequired();
+            e.Property(s => s.P256dh).HasMaxLength(100).IsRequired();
+            e.Property(s => s.Auth).HasMaxLength(40).IsRequired();
+            e.HasOne(s => s.User).WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<PushSettings>(e =>
+        {
+            e.HasKey(s => s.UserId);
+            e.HasOne(s => s.User).WithOne().HasForeignKey<PushSettings>(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<PushKey>(e => e.Property(k => k.Id).ValueGeneratedNever());
 
         builder.Entity<Notification>(e =>
         {

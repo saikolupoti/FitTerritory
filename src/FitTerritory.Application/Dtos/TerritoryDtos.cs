@@ -35,6 +35,12 @@ public record PlayerTerritories(
     string? City,
     IReadOnlyList<TerritorySummary> Bases);
 
+public record RenameRequest(string Name);
+
+// Land a rival took from the player recently, and where it is now.
+public record LostLand(
+    Guid TerritoryId, string? Name, string RivalUsername, DateTime At, double Lat, double Lng);
+
 // One entry in a base's ownership timeline.
 public record CaptureHistoryItem(
     Guid Id,

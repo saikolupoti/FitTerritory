@@ -1,7 +1,9 @@
+using FitTerritory.Application.Dtos.Territories;
 using FitTerritory.Application.Interfaces;
 using FitTerritory.Api.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace FitTerritory.Api.Controllers;
 
@@ -38,6 +40,15 @@ public class TerritoriesController : ControllerBase
         var t = await _territories.GetByIdAsync(id);
         return t == null ? NotFound() : Ok(t);
     }
+
+    [HttpGet("lost")]
+    public async Task<IActionResult> Lost()
+        => Ok(await _territories.GetLostAsync(User.GetUserId()));
+
+    [HttpPut("{id:guid}/name")]
+    [EnableRateLimiting(RateLimits.Social)]
+    public async Task<IActionResult> Rename(Guid id, RenameRequest request)
+        => Ok(await _territories.RenameAsync(User.GetUserId(), id, request.Name));
 
     [HttpGet("{id:guid}/history")]
     public async Task<IActionResult> History(Guid id)

@@ -227,24 +227,75 @@ public class TerritoryService : ITerritoryService
         if (!captured)
             AddHistory(_db, survivor.Id, null, activity.UserId, activity.Id, 0, action, now);
 
+        await CountTakeoversAsync(activity.UserId, captures.Select(c => c.Base).ToList(), survivor.Id, now);
+
         var rivalName = challenger?.Username ?? "A rival";
         foreach (var (t, fully, _) in captures)
         {
             if (fully)
-                await _notifications.NotifyAsync(t.OwnerUserId, "BaseCaptured", "Base captured!",
-                    $"{rivalName} captured your base \"{t.Name}\".", survivor.Id);
+                _notifications.Notify(t.OwnerUserId, "BaseCaptured", $"{rivalName} took your land",
+                    $"\"{t.Name}\" is theirs now. Win it back!", survivor.Id);
             else
-                await _notifications.NotifyAsync(t.OwnerUserId, "BasePartiallyCaptured",
-                    "Part of your base was taken",
-                    $"{rivalName} captured part of your base \"{t.Name}\".", t.Id);
+                _notifications.Notify(t.OwnerUserId, "BasePartiallyCaptured",
+                    $"{rivalName} took part of your land",
+                    $"They walked through \"{t.Name}\". Win it back!", survivor.Id);
         }
         foreach (var s in shared)
-            await _notifications.NotifyAsync(s.OwnerUserId, "BaseShared", "Base shared!",
+            _notifications.Notify(s.OwnerUserId, "BaseShared", "Base shared!",
                 $"You now share an area with {challenger?.Username ?? "a rival"}.", s.Id);
 
         var main = captures.OrderByDescending(c => c.Fully).ThenByDescending(c => c.Overlap).FirstOrDefault();
         return new TerritoryResult(action, survivor.Id, survivor.Name, finalArea, bonus,
             Math.Round(main.Overlap * 100, 1), main.Base?.Owner?.Username);
+    }
+
+    // The caller holds the claims lock, so no other walk changes these rows meanwhile.
+    private async Task CountTakeoversAsync(Guid winnerId, List<Territory> taken, Guid territoryId, DateTime now)
+    {
+        if (taken.Count == 0) return;
+        var losers = taken.Select(t => t.OwnerUserId).Distinct().ToList();
+        await _db.RivalScores.Where(r => r.WinnerId == winnerId && losers.Contains(r.LoserId)).LoadAsync();
+        foreach (var t in taken.OrderBy(t => t.AreaSqM)) // the largest is the one remembered by name
+        {
+            var score = _db.RivalScores.Local.FirstOrDefault(r => r.WinnerId == winnerId && r.LoserId == t.OwnerUserId);
+            if (score == null)
+                _db.RivalScores.Add(score = new RivalScore { WinnerId = winnerId, LoserId = t.OwnerUserId });
+            score.Count += 1;
+            score.LastAt = now;
+            score.LastBaseName = t.Name;
+            score.LastTerritoryId = territoryId;
+        }
+    }
+
+    public async Task<TerritorySummary> RenameAsync(Guid userId, Guid territoryId, string name)
+    {
+        name = BaseNames.Clean(name);
+        await using var transaction = await _db.BeginTransactionAsync();
+        // A walk that changes this base at the same moment must not fail because of the new name.
+        await _db.LockTerritoryClaimsAsync();
+        var t = await _db.Territories.Include(x => x.Owner)
+            .FirstOrDefaultAsync(x => x.Id == territoryId && x.OwnerUserId == userId)
+            ?? throw new AppException("This land is not yours any more.");
+        t.Name = name;
+        t.Version += 1;
+        await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
+        return ToSummary(t);
+    }
+
+    public async Task<IReadOnlyList<LostLand>> GetLostAsync(Guid userId)
+    {
+        var since = DateTime.UtcNow.AddDays(-14);
+        var rows = await (
+            from r in _db.RivalScores
+            where r.LoserId == userId && r.LastAt >= since
+                && !_db.RivalScores.Any(mine => mine.WinnerId == userId && mine.LoserId == r.WinnerId && mine.LastAt > r.LastAt)
+            join t in _db.Territories on r.LastTerritoryId equals (Guid?)t.Id
+            where t.OwnerUserId == r.WinnerId
+            orderby r.LastAt descending
+            select new { t.Id, r.LastBaseName, t.Owner!.Username, r.LastAt, t.Polygon }).Take(3).ToListAsync();
+        return rows.Select(r => new LostLand(r.Id, r.LastBaseName, r.Username, r.LastAt,
+            r.Polygon.Centroid.Y, r.Polygon.Centroid.X)).ToList();
     }
 
     private double TakenArea(Territory t, IReadOnlyList<Polygon> remaining) =>

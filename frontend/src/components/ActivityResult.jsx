@@ -2,7 +2,11 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { formatDuration, formatPace, territoryOutcome } from '../activityPresentation';
 import Icon from './Icon';
+import { useAuth } from '../auth.jsx';
+import { isUnnamed } from '../names';
 import Modal from './Modal';
+import { wonLand } from './Moments';
+import NameLand from './NameLand';
 import NewlyEarned from './NewlyEarned';
 import RouteThumb from './RouteThumb';
 import ShareCard from './ShareCard';
@@ -13,14 +17,25 @@ export const isWin = (result) => result?.status !== 'Rejected' && !result?.isRep
 
 export default function ActivityResult({ result, coords, activityType, stage, onClose, onAnother }) {
   const nav = useNavigate();
+  const { user } = useAuth();
   const [sharing, setSharing] = useState(false);
+  const [naming, setNaming] = useState(false);
   const outcome = territoryOutcome(result);
   const counted = result.status !== 'Rejected';
   const win = isWin(result);
   const kind = activityType === 1 ? 'Run' : 'Walk';
+  const land = result.territory;
+  function closeWin() {
+    wonLand();
+    if (land.action !== 'Defended' && isUnnamed(land.territoryName)) setNaming(true);
+    else onClose();
+  }
+
+  if (naming) return <NameLand fresh land={{ id: land.territoryId, name: land.territoryName }} username={user?.username}
+    onClose={onClose} onSaved={() => { stage.showLand(); onClose(); }} />;
 
   return <>
-    {win ? <WinStage result={result} coords={coords} stage={stage} onClose={onClose} onShare={() => setSharing(true)} />
+    {win ? <WinStage result={result} coords={coords} stage={stage} onClose={closeWin} onShare={() => setSharing(true)} />
     : <Modal title={counted ? 'Activity saved' : 'Activity result'} onClose={onClose} className="activity-result">
       <div className={`outcome-symbol ${counted ? '' : 'outcome-warning'}`}>
         <Icon name={outcome.icon} size={28} />
@@ -62,6 +77,7 @@ export default function ActivityResult({ result, coords, activityType, stage, on
     </Modal>}
     {sharing && <ShareCard activity={result} onClose={() => setSharing(false)}
       title={win && result.territory.action !== 'Defended' ? 'I claimed new ground' : `${kind} done`}
+      video={win && land.action !== 'Defended' ? { title: `${isUnnamed(land.territoryName) ? 'This land' : land.territoryName} is mine!`, area: land.areaSqM } : null}
       extra={result.isReplay ? null : { value: `+${result.pointsEarned}`, label: 'points' }} />}
   </>;
 }

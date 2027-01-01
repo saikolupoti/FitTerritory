@@ -82,7 +82,7 @@ The backend uses four layers. Dependencies point inwards only.
 | --- | --- | --- |
 | `FitTerritory.Domain` | Entities and enums | Geometry types only |
 | `FitTerritory.Application` | Game rules, services, DTOs, interfaces | Domain |
-| `FitTerritory.Infrastructure` | `AppDbContext`, migrations, push sender | Application, Domain |
+| `FitTerritory.Infrastructure` | `AppDbContext`, migrations | Application, Domain |
 | `FitTerritory.Api` | Controllers, startup, middleware, rate limits | Application, Infrastructure |
 
 A request goes: controller → service interface → service → `IAppDbContext` → PostgreSQL.
@@ -128,14 +128,16 @@ LAN address over plain HTTP shows the app but cannot record. Use an HTTPS tunnel
 ## 4. Repository map
 
 ```
-src/FitTerritory.Domain/Entities            User, Activity, ActivityPoint, Territory, Capture, Notification
+src/FitTerritory.Domain/Entities            User, Activity, ActivityPoint, Territory, Capture, Notification, Friendship, ...
 src/FitTerritory.Application/Services
     ActivityService.cs                      start, upload, clean, validate and complete activities
     TerritoryService.cs                     claims, captures, splits, sharing, nearby search
     GeoService.cs                           distance, area, polygon building
     AuthService.cs                          register, login, profile
     LeaderboardService.cs                   points / distance / bases rankings
-    NotificationService.cs                  in-app alerts and queued pushes
+    NotificationService.cs                  in-app alerts; hands pushes to PushQueue after the commit
+    FriendService.cs                        requests, invite links, blocking, scores between friends
+    PushService.cs, WebPushClient.cs        who gets a phone notification and when; sending it
     ReverseGeocoder.cs                      coordinates to city name
 src/FitTerritory.Application/Common
     ActivitySettings.cs, TerritorySettings.cs   every tunable rule, with comments
@@ -243,6 +245,11 @@ The browser sends its UTC offset for this. A missed day resets it.
 | `Territories` | Bases | One polygon each, may contain holes; `Version` guards concurrent edits |
 | `Captures` | Ownership history | Deleted together with its base |
 | `Notifications` | In-app alerts | |
+| `Friendships` | Friends and open requests | One row per pair, ids in order; a declined request stays, so it cannot be repeated |
+| `UserBlocks` | Who blocked whom | Stops requests and invite links, not play on the same map |
+| `RivalScores` | How often one player took land from another | Written inside the claim transaction, because `Captures` disappears with its base |
+| `PushSubscriptions`, `PushSettings` | Browsers that accept notifications, and what each player wants | A browser belongs to whoever signed in there last |
+| `PushKeys` | The key pair for web push, made on first use | Never change it: every subscription would stop working |
 
 Coordinates are stored as **longitude, latitude** (X, Y). Times are UTC.
 
@@ -286,10 +293,19 @@ Errors look like `{ "error": "message" }`.
 | `GET /api/territories/mine` | Your bases |
 | `GET /api/territories/nearby?lat=&lng=&radius=` | Bases near a position, 20 km at most |
 | `GET /api/territories/player/{userId}` | One player's bases, newest first, 100 at most |
+| `GET /api/territories/lost` | Land taken in the last two weeks and not answered yet |
+| `PUT /api/territories/{id}/name` | Name your own base (2 to 24 letters) |
 | `GET /api/territories/{id}`, `GET /api/territories/{id}/history` | One base, and its history |
 | `GET /api/leaderboard?metric=&scope=&city=&limit=` | `points`, `distance` or `bases`; `global` or `city` |
 | `GET /api/notifications?unreadOnly=` | Alerts |
 | `PUT /api/notifications/{id}/read`, `PUT /api/notifications/read-all` | Mark as read |
+| `GET /api/friends?utcOffsetMinutes=`, `GET /api/friends/ids` | Friends with scores and requests; only ids, for colouring maps |
+| `PUT` / `DELETE /api/friends/{userId}` | Ask or accept; remove or decline |
+| `PUT` / `DELETE /api/friends/{userId}/block` | Block; unblock |
+| `POST /api/friends/invite?renew=`, `POST /api/friends/join` | Your invite link's code; become friends with a code |
+| `GET /api/friends/invite/{code}` | Who sent an invite. No sign-in, so it returns only the name |
+| `GET /api/push`, `PUT /api/push/choices` | Public key and choices |
+| `PUT /api/push/device`, `POST /api/push/device/remove` | Turn notifications on or off for one browser |
 
 ## 9. Frontend
 
@@ -297,18 +313,20 @@ Errors look like `{ "error": "message" }`.
 | --- | --- |
 | `/login`, `/register` | Sign in, sign up |
 | `/` | Today, territory preview, recent activity |
-| `/map` | Your bases (green) and rivals' (violet) |
+| `/j/{code}` | What a friend sees after tapping an invite link |
+| `/map` | Your bases (green), friends' (gold) and rivals' (violet) |
+| `/map?base={id}` | One base, opened from an alert or a phone notification |
 | `/leaderboard` | Third tab under Bases, also behind the trophy at the top; tapping a player opens their bases on the map |
 | `/progress` | Level, streak, week with sharing, bests and badges; opened from Home and Profile |
 | `/map?player={userId}` | One player's bases, opened from the leaderboard |
 | `/record` | Record, recover, save |
 | `/bases` | Your bases with history, and past activities |
-| `/alerts`, `/profile` | Notifications; profile and appearance |
+| `/alerts`, `/profile`, `/settings` | Alerts; profile and appearance; notifications, sound and vibration |
 
 - There is no state library: pages load their own data through `api.js`.
 - The token is in `localStorage`. A 401 signs the user out but keeps unfinished recordings.
 - Badges already announced are kept in `localStorage` (`ft-badges-<userId>`), so a new phone does not repeat old ones.
-- Colours are CSS variables in `styles.css`; dark mode overrides them. Use the variables: orange for actions and the route, green for your bases, violet for rivals, red only for errors.
+- Colours are CSS variables in `styles.css`; dark mode overrides them. Use the variables: orange for actions and the route, green for your bases, gold for friends, violet for rivals, red only for errors.
 - Below 1000 px the menu is a glass bar floating over the page. `--nav-space` in `styles.css` is the room it needs; anything fixed to the bottom must sit above it. Wider screens use a side menu.
 - `/map` and `/record` are full-screen maps with floating panels (`map-screens.css`). `useMapSheet.js` tells the map which part a panel covers.
 - After a save, `ActivityResult.jsx` shows the result. A new, taken or stronger base plays as a short scene in `WinStage.jsx`, on the recording page's own map; it can be skipped, is not played with reduced motion, and shows flat land on slow phones. `ShareCard.jsx` and `shareImage.js` make a picture to share. Pictures leave the app, so they show only the parts of a route inside bases, never the start or finish, a map or a place name. Keep it that way.
@@ -336,6 +354,8 @@ variables. Use a double underscore for nesting.
 | `PORT` | Set by the host | Port to listen on |
 | `RateLimits__AuthPerMinute` | Optional | Sign-in attempts per IP (20) |
 | `RateLimits__ActivitiesPerMinute` | Optional | Activity requests per user (120) |
+| `RateLimits__SocialPerMinute` | Optional | Friend, name and notification changes per user (40) |
+| `RateLimits__InvitesPerMinute` | Optional | Invite links opened per IP (30) |
 | `Activity__AllowMockActivities` | Optional | Enables drawn routes; ignored outside Development |
 | `ASPNETCORE_FORWARDEDHEADERS_ENABLED` | Set in the Dockerfile | Reads the visitor's IP from the proxy |
 
@@ -409,7 +429,8 @@ The Dockerfile targets hosts such as Render that set `PORT`; Supabase and Neon b
   is treated as a bug: it is logged and returned as a generic 500.
 - Anything that changes points, streaks or territory must run inside the completion
   transaction while holding the territory lock.
-- Queue pushes with `NotifyAsync`; they are sent only after the commit.
+- Queue pushes with `Notify` and call `SendPendingPushes` after the commit. A background worker delivers them, at most 3 a day and not at night, so nobody waits.
+- `sw.js` is only for notifications. Do not let it store or answer requests: old app files would stay on phones.
 - Keep `start`, `PUT points` and `complete` safe to retry. The app relies on it.
 - Never connect GPS points across a period that was not recorded.
 - Comments explain *why*, not *what*.
@@ -425,8 +446,7 @@ The Dockerfile targets hosts such as Render that set `PORT`; Supabase and Neon b
 
 **Product gaps**
 
-5. Real push notifications. `LoggingPushSender` only writes to the log, and the web app
-   never registers a device token.
+5. Streak reminders need a running server: one that sleeps in the evening sends none.
 6. Routes are not matched to streets, so a line can still be 5-10 m off near buildings. Matching
    needs a paid or self-hosted service.
 7. History is deleted when a base is fully captured or merged.

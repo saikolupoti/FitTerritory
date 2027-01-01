@@ -18,6 +18,9 @@ public static class DependencyInjection
         services.AddSingleton<IGeoService, GeoService>();
         services.AddSingleton<PrivacyZones>();
         services.AddScoped<OldBasePrivacy>();
+        services.AddScoped<IFriendService, FriendService>();
+        services.AddScoped<PushService>();
+        services.AddSingleton<PushQueue>();
         return services;
     }
 }

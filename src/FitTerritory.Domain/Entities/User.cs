@@ -13,6 +13,9 @@ public class User
     // FCM device token for push notifications
     public string? DeviceToken { get; set; }
 
+    // The end of this player's invite link; null until they first ask for one.
+    public string? InviteCode { get; set; }
+
     public int TotalPoints { get; set; }
     public int StreakCount { get; set; }
     public DateOnly? LastActivityDate { get; set; }

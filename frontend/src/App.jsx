@@ -1,11 +1,16 @@
-import { Link, Navigate, Route, Routes, NavLink, useLocation } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { Link, Navigate, Route, Routes, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from './auth.jsx';
 import { useTheme } from './theme.jsx';
 import { api } from './api';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 import Home from './pages/Home.jsx';
+import Invited from './pages/Invited.jsx';
+import Settings from './pages/Settings.jsx';
+import Moments from './components/Moments.jsx';
+import { useLoadFriends } from './friends';
+import { syncPush } from './push';
 import { MapView, Record, fetchMapPages } from './mapPages';
 import './map-screens.css'; // here, not with the pages, so it stays before the theme styles
 import Leaderboard from './pages/Leaderboard.jsx';
@@ -34,26 +39,37 @@ const emptyMap = <div className="map-page" role="status" aria-label="Loading map
 function Shell({ children }) {
   const { mode, effective, cycle } = useTheme();
   const { pathname } = useLocation();
-  const [unread, setUnread] = useState(0);
+  const { user } = useAuth();
+  const nav = useNavigate();
+  const [alerts, setAlerts] = useState([]); // the unread ones
+  const unread = alerts.length;
   const menuRef = useSlideMenu(SLIDE, TABS[pathname] ?? (pathname === '/record' ? 2 : undefined));
 
   const themeIcon = mode === 'auto' ? 'auto' : mode === 'light' ? 'sun' : 'moon';
   const themeLabel = mode === 'auto' ? `Auto (${effective})` : mode.charAt(0).toUpperCase() + mode.slice(1);
 
-  useEffect(() => {
-    let active = true;
-    async function poll() {
-      try {
-        const list = await api.notifications(true);
-        if (active) setUnread(Array.isArray(list) ? list.length : 0);
-      } catch (error) {
-        console.warn('Unable to refresh the unread alert count.', error);
-      }
+  const poll = useCallback(async () => {
+    try {
+      const list = await api.notifications(true);
+      setAlerts(Array.isArray(list) ? list : []);
+    } catch (error) {
+      console.warn('Unable to refresh the unread alert count.', error);
     }
+  }, []);
+  useEffect(() => {
     poll();
     const id = setInterval(poll, 20000);
-    return () => { active = false; clearInterval(id); };
-  }, []);
+    return () => clearInterval(id);
+  }, [poll]);
+
+  // A notification was tapped while the app was open. It never leaves a walk being recorded.
+  useEffect(() => {
+    const opened = (event) => {
+      if (typeof event.data?.open === 'string' && /^\/(?!\/)/.test(event.data.open) && window.location.pathname !== '/record') nav(event.data.open);
+    };
+    navigator.serviceWorker?.addEventListener('message', opened);
+    return () => navigator.serviceWorker?.removeEventListener('message', opened);
+  }, [nav]);
 
   useEffect(fetchMapPages, []);
 
@@ -82,6 +98,7 @@ function Shell({ children }) {
       </header>
 
       <div className="content">{children}</div>
+      {pathname === '/' && <Moments key={user.userId} user={user} alerts={alerts} onRead={poll} />}
 
       <nav className="bottomnav" ref={menuRef} aria-label="Main navigation" data-tab={TABS[pathname] ?? 'none'} style={{ '--tab': TABS[pathname] ?? 2 }}>
         <Link to="/" className="nav-brand" aria-hidden="true" tabIndex={-1}><img src="/icons/logo-small.png" alt="" width="34" height="34" />Fit<span>Territory</span></Link>
@@ -110,11 +127,17 @@ function Shell({ children }) {
 }
 
 export default function App() {
-  const { user } = useAuth();
+  const { user, isAuthed } = useAuth();
+  const userId = isAuthed ? user.userId : null;
+  useLoadFriends(userId);
+  useEffect(() => {
+    if (userId) syncPush(userId).catch((error) => console.warn('Notifications could not be renewed.', error.message));
+  }, [userId]);
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
+      <Route path="/j/:code" element={<Invited />} />
 
       <Route path="/" element={<RequireAuth><Shell><Home key={user?.userId} /></Shell></RequireAuth>} />
       <Route path="/map" element={<RequireAuth><Shell><LoadGuard key="map"><MapView waiting={emptyMap} /></LoadGuard></Shell></RequireAuth>} />
@@ -123,6 +146,7 @@ export default function App() {
       <Route path="/bases" element={<RequireAuth><Shell><MyBases /></Shell></RequireAuth>} />
       <Route path="/profile" element={<RequireAuth><Shell><Profile /></Shell></RequireAuth>} />
       <Route path="/progress" element={<RequireAuth><Shell><Progress key={user?.userId} /></Shell></RequireAuth>} />
+      <Route path="/settings" element={<RequireAuth><Shell><Settings key={user?.userId} /></Shell></RequireAuth>} />
       <Route path="/alerts" element={<RequireAuth><Shell><Notifications /></Shell></RequireAuth>} />
 
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -81,6 +81,8 @@ export const api = {
     request(`/territories/nearby?lat=${lat}&lng=${lng}&radius=${radius}`),
   playerTerritories: (userId) => request(`/territories/player/${encodeURIComponent(userId)}`),
   territory: (id) => request(`/territories/${id}`),
+  lostLand: () => request('/territories/lost'),
+  renameTerritory: (id, name) => request(`/territories/${id}/name`, { method: 'PUT', body: { name } }),
   territoryHistory: (id) => request(`/territories/${id}/history`),
 
   // ---- Leaderboard ----
@@ -93,6 +95,23 @@ export const api = {
   // ---- Progress ----
   progress: () => request(`/progress?utcOffsetMinutes=${utcOffsetMinutes()}`),
   weeklyGroup: () => request(`/progress/weekly-group?utcOffsetMinutes=${utcOffsetMinutes()}`),
+
+  // ---- Friends ----
+  friends: () => request(`/friends?utcOffsetMinutes=${utcOffsetMinutes()}`),
+  friendIds: () => request('/friends/ids'),
+  addFriend: (userId) => request(`/friends/${userId}`, { method: 'PUT' }),
+  removeFriend: (userId) => request(`/friends/${userId}`, { method: 'DELETE' }), // also declines a request
+  blockPlayer: (userId) => request(`/friends/${userId}/block`, { method: 'PUT' }),
+  unblockPlayer: (userId) => request(`/friends/${userId}/block`, { method: 'DELETE' }),
+  invite: (renew = false) => request(`/friends/invite?renew=${renew}`, { method: 'POST' }),
+  invited: (code) => request(`/friends/invite/${encodeURIComponent(code)}`, { auth: false }),
+  joinFriend: (code) => request('/friends/join', { method: 'POST', body: { code } }),
+
+  // ---- Notifications on the phone ----
+  push: () => request('/push'),
+  savePush: (choices) => request('/push/choices', { method: 'PUT', body: choices }),
+  addDevice: (device) => request('/push/device', { method: 'PUT', body: device }),
+  removeDevice: (endpoint) => request('/push/device/remove', { method: 'POST', body: { endpoint } }),
 
   // ---- Notifications ----
   notifications: (unreadOnly = false) =>

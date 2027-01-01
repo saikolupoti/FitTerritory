@@ -18,6 +18,8 @@ import {
 import { loopHint } from '../loopHint';
 import { aboutSize, metresText } from '../land';
 import { landEstimate } from '../landEstimate';
+import { feel, readySound } from '../feel';
+import { useFriends } from '../friends';
 import { TILT, landTag, setLoopLand, showBases } from '../landMap';
 import { LocateControl } from '../locateControl';
 import { lastPlace, locationProblem, roughNote, watchMe } from '../location';
@@ -145,6 +147,16 @@ export default function Record() {
   const land = useMemo(() => (hasLoop ? landEstimate(livePoints, hiddenRadius) : null), [hasLoop, livePoints, hiddenRadius]);
   const claimable = !!(loop?.closed && land);
   const winning = isWin(result);
+  const chimedRef = useRef(false); // once in a walk, however often the distance to the start changes
+  useEffect(() => {
+    if (mode !== 'live') { chimedRef.current = false; return; }
+    if (!claimable || chimedRef.current) return;
+    chimedRef.current = true;
+    feel('loop');
+  }, [mode, claimable]);
+  const friends = useFriends();
+  useEffect(() => { if (landRef.current.length && !result) showBases(mapRef.current, landRef.current, user?.userId); }, [friends]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const unsaved = active || mode === 'review';
   const canFinish = (mode === 'review' && (drawn ? drawPoints.length >= 3 : livePoints.length >= 2)) ||
     (mode === 'live' && livePoints.length >= 2) || (mode === 'draw' && drawPoints.length >= 3);
@@ -560,6 +572,7 @@ export default function Record() {
   }
 
   async function startLive() {
+    readySound();
     if (!navigator.geolocation) { setErr('This browser does not support GPS recording.'); return; }
     if (!await prepareRecording('live')) return;
     setMode('live');
@@ -589,6 +602,7 @@ export default function Record() {
   }
 
   function resume() {
+    readySound();
     if (watchRef.current != null) return;
     persistDraft({ pauses: draftRef.current.pauses.map(([from, to]) => [from, to ?? Math.max(from, Date.now())]) });
     setPaused(false);
@@ -664,6 +678,7 @@ export default function Record() {
   }
 
   async function finish() {
+    readySound();
     if (savingRef.current || !canFinish) return;
     savingRef.current = true;
     stopWatch();

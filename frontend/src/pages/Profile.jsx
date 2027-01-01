@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
+import { forgetDevice } from '../push';
 import { useTheme } from '../theme.jsx';
 import Icon from '../components/Icon.jsx';
 import Modal from '../components/Modal.jsx';
@@ -41,6 +42,7 @@ export default function Profile() {
   const [loadError, setLoadError] = useState('');
   const [reload, setReload] = useState(0);
   const [guide, setGuide] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const nav = useNavigate();
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -89,6 +91,14 @@ export default function Profile() {
   const username = prof?.username || user?.username || 'Your profile';
   const initial = username.charAt(0).toUpperCase();
   const color = avatar?.color || COLORS[0][0];
+
+  // Stop this phone's notifications first, while the server still knows who is asking.
+  async function leave() {
+    setLeaving(true);
+    await Promise.race([forgetDevice().catch((error) => console.warn('Notifications could not be stopped.', error.message)),
+      new Promise((resolve) => { setTimeout(resolve, 3000); })]);
+    logout();
+  }
 
   function saveAvatar(next) {
     setAvatarError('');
@@ -202,6 +212,7 @@ export default function Profile() {
         <Link to="/leaderboard"><Icon name="trophy" size={26} /><span>Leaderboard</span></Link>
       </section>}
       <Link className="button-link clear" to="/progress"><Icon name="activity" /> Badges, bests and your week</Link>
+      <Link className="button-link clear" to="/settings"><Icon name="bell" /> Notifications and sound</Link>
 
       <section aria-labelledby="account-heading">
         <h2 id="account-heading" className="section-heading">Account</h2>
@@ -226,7 +237,7 @@ export default function Profile() {
 
       <button className="secondary" onClick={() => setGuide(true)}><Icon name="info" /> How it works</button>
       {guide && <Guide onClose={() => setGuide(false)} onStart={() => nav('/record', { state: { activityType: 0 } })} />}
-      <button className="secondary profile-logout" onClick={logout}><Icon name="logout" /> Log out</button>
+      <button className="secondary profile-logout" onClick={leave} disabled={leaving}><Icon name="logout" /> Log out</button>
 
       {editing && (
         <Modal title="Edit profile" onClose={closeEditor}>

@@ -1,3 +1,4 @@
+import { isFriend } from './friends.js';
 import { splitAtBreaks } from './gpsFilter.js';
 
 // Shared MapLibre configuration + GeoJSON helpers used by the Map and Record screens.
@@ -114,6 +115,8 @@ export const OSM_STYLE = basemapStyle('light');
 // Your bases and rivals': green and violet stay distinct with red-green colour blindness.
 export const MINE_COLOR = '#16a34a';
 export const RIVAL_COLOR = '#8b5cf6';
+export const FRIEND_COLOR = '#eda100';
+const OWNER_COLOR = ['case', ['get', 'mine'], MINE_COLOR, ['get', 'friend'], FRIEND_COLOR, RIVAL_COLOR];
 
 // Route colour: must stand out from the water and from both kinds of base.
 export const ROUTE_COLOR = '#fc4c02';
@@ -164,6 +167,7 @@ export function territoriesToGeoJSON(list, myUserId) {
           name: t.name,
           owner: t.ownerUsername || 'Unknown',
           mine: t.ownerUserId === myUserId,
+          friend: isFriend(t.ownerUserId),
         },
         geometry: { type: 'Polygon', coordinates: [t.boundary, ...(t.holes || [])] },
       })),
@@ -217,19 +221,19 @@ function arrowImage(size) {
   return ctx.getImageData(0, 0, size, size);
 }
 
-// Adds the territory fill/line layers to a loaded map (green = mine, violet = rivals).
+// Adds the territory fill/line layers to a loaded map (green = mine, gold = friends, violet = rivals).
 export function addTerritoryLayers(map) {
   if (mapSource(map, 'territories')) return;
   map.addSource('territories', { type: 'geojson', data: territoriesToGeoJSON([], null) });
   map.addLayer({
     id: 'terr-fill', type: 'fill', source: 'territories',
-    paint: { 'fill-color': ['case', ['get', 'mine'], MINE_COLOR, RIVAL_COLOR], 'fill-opacity': 0.14 }, // the glass above it carries the colour
+    paint: { 'fill-color': OWNER_COLOR, 'fill-opacity': 0.14 }, // the glass above it carries the colour
   });
   map.addLayer({
     id: 'terr-line', type: 'line', source: 'territories',
     layout: { 'line-join': 'round' },
     paint: {
-      'line-color': ['case', ['get', 'mine'], MINE_COLOR, RIVAL_COLOR],
+      'line-color': OWNER_COLOR,
       'line-width': 1.5,
       'line-opacity': 0.6,
     },
@@ -246,16 +250,17 @@ export function attachTerritoryPopup(map, PopupCtor) {
     if (!f) return;
     const p = f.properties || {};
     const mine = p.mine === true || p.mine === 'true';
+    const friend = p.friend === true || p.friend === 'true';
     const who = mine ? 'You' : (p.owner || 'Rival');
     const content = document.createElement('div');
     content.className = 'terr-pop';
     const title = document.createElement('b');
     title.textContent = p.name || 'Base';
     const owner = document.createElement('div');
-    owner.className = mine ? 'mine' : 'rival';
+    owner.className = mine ? 'mine' : friend ? 'friend' : 'rival';
     owner.textContent = mine ? 'Your base' : `${who}'s base`;
     const detail = document.createElement('small');
-    detail.textContent = mine ? 'This territory belongs to you.' : `This territory belongs to ${who}.`;
+    detail.textContent = mine ? 'This territory belongs to you.' : friend ? 'You are friends. Their land can still be won.' : `This territory belongs to ${who}.`;
     content.append(title, owner, detail);
     // A new one each time: the tap that opens it also closes the one before.
     new PopupCtor({ closeButton: true, closeOnClick: true, offset: 10 })

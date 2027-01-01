@@ -165,6 +165,33 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                     b.ToTable("Captures");
                 });
 
+            modelBuilder.Entity("FitTerritory.Domain.Entities.Friendship", b =>
+                {
+                    b.Property<Guid>("LowId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("HighId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("AcceptedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeclinedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RequestedById")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("LowId", "HighId");
+
+                    b.HasIndex("HighId");
+
+                    b.ToTable("Friendships");
+                });
+
             modelBuilder.Entity("FitTerritory.Domain.Entities.Notification", b =>
                 {
                     b.Property<Guid>("Id")
@@ -203,6 +230,123 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                     b.HasIndex("UserId", "IsRead");
 
                     b.ToTable("Notifications");
+                });
+
+            modelBuilder.Entity("FitTerritory.Domain.Entities.PushKey", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PrivateKey")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("PublicKey")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("PushKeys");
+                });
+
+            modelBuilder.Entity("FitTerritory.Domain.Entities.PushSettings", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Friends")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("Land")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("QuietHours")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("SentCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly?>("SentOn")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("Streak")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateOnly?>("StreakRemindedOn")
+                        .HasColumnType("date");
+
+                    b.Property<int>("UtcOffsetMinutes")
+                        .HasColumnType("integer");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("PushSettings");
+                });
+
+            modelBuilder.Entity("FitTerritory.Domain.Entities.PushSubscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Auth")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("P256dh")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Endpoint")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("PushSubscriptions");
+                });
+
+            modelBuilder.Entity("FitTerritory.Domain.Entities.RivalScore", b =>
+                {
+                    b.Property<Guid>("WinnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("LoserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LastAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LastBaseName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid?>("LastTerritoryId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("WinnerId", "LoserId");
+
+                    b.HasIndex("LoserId");
+
+                    b.ToTable("RivalScores");
                 });
 
             modelBuilder.Entity("FitTerritory.Domain.Entities.Territory", b =>
@@ -287,6 +431,10 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("InviteCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<DateOnly?>("LastActivityDate")
                         .HasColumnType("date");
 
@@ -316,7 +464,28 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                     b.HasIndex("Email")
                         .IsUnique();
 
+                    b.HasIndex("InviteCode")
+                        .IsUnique();
+
                     b.ToTable("Users");
+                });
+
+            modelBuilder.Entity("FitTerritory.Domain.Entities.UserBlock", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BlockedUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId", "BlockedUserId");
+
+                    b.HasIndex("BlockedUserId");
+
+                    b.ToTable("UserBlocks");
                 });
 
             modelBuilder.Entity("FitTerritory.Domain.Entities.WeeklyScore", b =>
@@ -384,6 +553,21 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                     b.Navigation("Territory");
                 });
 
+            modelBuilder.Entity("FitTerritory.Domain.Entities.Friendship", b =>
+                {
+                    b.HasOne("FitTerritory.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("HighId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FitTerritory.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("LowId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("FitTerritory.Domain.Entities.Notification", b =>
                 {
                     b.HasOne("FitTerritory.Domain.Entities.User", "User")
@@ -395,6 +579,43 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("FitTerritory.Domain.Entities.PushSettings", b =>
+                {
+                    b.HasOne("FitTerritory.Domain.Entities.User", "User")
+                        .WithOne()
+                        .HasForeignKey("FitTerritory.Domain.Entities.PushSettings", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("FitTerritory.Domain.Entities.PushSubscription", b =>
+                {
+                    b.HasOne("FitTerritory.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("FitTerritory.Domain.Entities.RivalScore", b =>
+                {
+                    b.HasOne("FitTerritory.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("LoserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FitTerritory.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("WinnerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("FitTerritory.Domain.Entities.Territory", b =>
                 {
                     b.HasOne("FitTerritory.Domain.Entities.User", "Owner")
@@ -404,6 +625,21 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Owner");
+                });
+
+            modelBuilder.Entity("FitTerritory.Domain.Entities.UserBlock", b =>
+                {
+                    b.HasOne("FitTerritory.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("BlockedUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("FitTerritory.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("FitTerritory.Domain.Entities.WeeklyScore", b =>

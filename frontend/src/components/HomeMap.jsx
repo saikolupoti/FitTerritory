@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import maplibregl from 'maplibre-gl';
+import { isFriend, useFriends } from '../friends';
 import { useTheme } from '../theme.jsx';
 import { DEFAULT_CENTER, addTerritoryLayers, applyBasemap, basemapStyle, mapSource, playerFrame, restartable, setMe } from '../mapConfig';
 import { labelSpot, metresAround, metresText, nearestEdge } from '../land';
@@ -91,7 +92,7 @@ function draw(map, { bases, mine, userId, here, target, example }, tags) {
   let taken = null;
   if (target) {
     const at = labelSpot(target.base.boundary), text = textOf(target.base);
-    const tag = landTag(map, at, { mark: initial(target.base.ownerUsername), text });
+    const tag = landTag(map, at, { mark: initial(target.base.ownerUsername), text, friend: isFriend(target.base.ownerUserId) });
     const { x, y } = map.project(at), half = tag.getElement().offsetWidth / 2 + 8;
     const last = box.clientWidth - (wide ? 430 : 0) - half, shift = Math.max(half, Math.min(last, x)) - x;
     tag.setOffset([shift, 0]);
@@ -130,7 +131,7 @@ function draw(map, { bases, mine, userId, here, target, example }, tags) {
     if (named.has(base.ownerUserId)) continue;
     const before = tags.length;
     const own = base.ownerUserId === userId;
-    label(labelSpot(base.boundary), { mark: initial(base.ownerUsername), text: textOf(base, own), mine: own });
+    label(labelSpot(base.boundary), { mark: initial(base.ownerUsername), text: textOf(base, own), mine: own, friend: isFriend(base.ownerUserId) });
     if (tags.length > before) named.add(base.ownerUserId);
   }
 }
@@ -139,6 +140,7 @@ function draw(map, { bases, mine, userId, here, target, example }, tags) {
 // still be scrolled over it.
 export default function HomeMap(props) {
   const { effective } = useTheme();
+  const friends = useFriends();
   const container = useRef(null);
   const mapRef = useRef(null);
   const tagsRef = useRef([]);
@@ -198,7 +200,7 @@ export default function HomeMap(props) {
   useEffect(() => {
     if (mapRef.current) show(mapRef.current);
     spotlight(mapRef.current, latest.current);
-  }, [bases, mine, here, target, example]);
+  }, [bases, mine, here, target, example, friends]);
 
   // A new target is pointed out by a radar first. After that the rest of the map steps back.
   const targetId = target?.base.id;
@@ -213,14 +215,14 @@ export default function HomeMap(props) {
     const map = mapRef.current;
     if (!map || !targetId || found) return;
     const element = document.createElement('div');
-    element.className = 'radar';
+    element.className = `radar ${isFriend(latest.current.target.base.ownerUserId) ? 'friend' : ''}`;
     for (let i = 0; i < 3; i++) element.append(document.createElement('i'));
     const radar = new maplibregl.Marker({ element, pitchAlignment: 'map', rotationAlignment: 'map' })
       .setLngLat(labelSpot(latest.current.target.base.boundary)).addTo(map);
     radarRef.current = radar;
     fitRadar(map, radar, latest.current.target);
     return () => { radar.remove(); radarRef.current = null; };
-  }, [targetId, found, attempt]);
+  }, [targetId, found, attempt, friends]);
 
   useEffect(() => {
     if (mapSource(mapRef.current, 'basemap')) applyBasemap(mapRef.current, effective);

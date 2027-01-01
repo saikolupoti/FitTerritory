@@ -4,12 +4,14 @@ import { formatDuration, formatPace } from '../activityPresentation';
 import { shareImage } from '../shareImage';
 import Icon from './Icon';
 import Modal from './Modal';
+import ReplayVideo, { replaySupported } from './ReplayVideo';
 
 // Shows the picture first, so nothing is shared unseen.
 // Give it one activity, or a whole week.
-export default function ShareCard({ activity, week, title, extra, onClose }) {
+export default function ShareCard({ activity, week, title, extra, video, onClose }) {
   const [picture, setPicture] = useState(null);
   const [error, setError] = useState('');
+  const [filming, setFilming] = useState(false);
 
   useEffect(() => {
     let open = true;
@@ -50,6 +52,7 @@ export default function ShareCard({ activity, week, title, extra, onClose }) {
     }
   }
 
+  if (filming) return <ReplayVideo activity={activity} title={video?.title || title} area={video?.area} onClose={onClose} />;
   return (
     <Modal title="Share picture" onClose={onClose} className="share-card">
       {picture ? <img src={picture.url} alt={week ? 'Your week as a picture' : 'Your activity as a picture'} width="1080" height="1350" />
@@ -60,6 +63,7 @@ export default function ShareCard({ activity, week, title, extra, onClose }) {
         <a className={canShare ? 'button-link clear' : 'button-link'} href={picture.url} download="fitterritory.png">Save picture</a>
         {canShare && <button onClick={share}><Icon name="share" size={18} /> Share</button>}
       </div>}
+      {activity?.route?.length > 1 && replaySupported() && <button type="button" className="secondary film" onClick={() => setFilming(true)}><Icon name="play" size={18} /> Make a short video instead</button>}
     </Modal>
   );
 }
