@@ -69,4 +69,4 @@ npm run dev
 
 Open the OpenAPI document at `/openapi/v1.json` (Development).
 
-The full endpoint list is in [ONBOARDING.md](ONBOARDING.md#8-api)
+The full endpoint list is in [ONBOARDING.md](ONBOARDING.md#8-api).
