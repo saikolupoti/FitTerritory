@@ -57,7 +57,6 @@
 .skeleton { display: block; border-radius: 10px; background: linear-gradient(100deg, var(--card-2) 40%, var(--card) 50%, var(--card-2) 60%) 0 0 / 300% 100%; animation: shimmer 1.5s linear infinite; }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 .skeleton-block { width: 100%; border-radius: 22px; }
-.home-hero .skeleton { background-image: linear-gradient(100deg, rgba(255, 255, 255, .1) 40%, rgba(255, 255, 255, .24) 50%, rgba(255, 255, 255, .1) 60%); background-color: transparent; }
 .skeleton-rows { display: grid; gap: 10px; }
 .skeleton-row { display: flex; align-items: center; gap: 16px; padding: 12px 14px; border-radius: 20px; background: var(--card); box-shadow: var(--raise); }
 .skeleton-row > .skeleton { width: 60px; height: 60px; border-radius: 14px; flex: none; }
@@ -92,9 +91,6 @@ button.password-toggle:hover { background: var(--glass-btn); }
 .wheel + button { width: 100%; margin-top: 16px; }
 
 /* ---------- Loop hint while walking ---------- */
-.track-loop { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
-.track-loop .icon { color: var(--primary); }
-.track-loop.closed, .track-loop.closed .icon { color: var(--green); }
 
 /* ---------- Guide ---------- */
 .guide > svg { display: block; width: 100%; height: auto; max-height: 34dvh; border-radius: 20px; background: var(--card-2); box-shadow: var(--sink); }
@@ -117,22 +113,45 @@ button.password-toggle:hover { background: var(--glass-btn); }
 .guide-dots i { width: 8px; height: 8px; border-radius: 8px; background: var(--line); transition: width .2s ease, background .2s ease; }
 .guide-dots i.on { width: 24px; background: var(--primary); }
 
-/* ---------- A new base: the map stays in view above the card ---------- */
-.app-dialog.win { margin: auto auto calc(14px + env(safe-area-inset-bottom)); max-height: 66dvh; padding-top: 16px; animation: rise .45s cubic-bezier(.2, 1.2, .4, 1) both; }
-@media (min-width: 1000px) { .app-dialog.win { margin: auto 16px auto auto; max-height: calc(100dvh - 32px); } }
+/* A player's initial in a circle: violet for rivals, green for you. */
+.face { flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: #6D28D9; color: #fff; font-size: 22px; font-weight: 800; box-shadow: inset 0 2px 2px rgba(255, 255, 255, .4), inset 0 -5px 9px rgba(0, 0, 0, .15); }
+.face.mine { background: #14773A; }
+.rival-row .face, .duel .face { width: 42px; height: 42px; font-size: 18px; }
+
+/* ---------- A win: a full-screen stage over the map ---------- */
+.app-dialog.win-stage { position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden; box-shadow: none; animation: none; --shade: 6, 38, 18;
+  background: linear-gradient(rgba(var(--shade), .9), rgba(var(--shade), .6) 17%, transparent 34%, transparent 62%, rgba(var(--shade), .72)); }
+.app-dialog.win-stage.rival { --shade: 34, 12, 66; }
+.win-head { position: absolute; z-index: 1; inset: calc(40px + env(safe-area-inset-top)) 20px auto; text-align: center; color: #fff; }
+.win-head p { margin: 0 0 4px; font-size: 16px; color: #fff; }
+.win-head h2 { margin: 0; font-size: 38px; font-weight: 850; letter-spacing: -.045em; line-height: 1.05; text-wrap: balance; overflow-wrap: anywhere; color: #fff; }
+.win-head.long h2 { font-size: 28px; }
+.app-dialog .win-skip, .app-dialog .win-skip:hover { position: absolute; inset: 0; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 16px; padding: 0 20px calc(40px + env(safe-area-inset-bottom)); border-radius: 0; background: transparent; box-shadow: none; color: #fff; transform: none; font-weight: 400; }
+.win-skip:focus-visible { outline: none; }
+.win-skip:focus-visible small { outline: 3px solid #fff; outline-offset: 6px; border-radius: 4px; }
+.win-count strong { display: block; font-size: 58px; font-weight: 850; letter-spacing: -.055em; line-height: 1; font-variant-numeric: tabular-nums; }
+.win-count > span { font-size: 16px; }
+.win-skip small { font-size: 13px; }
+.win-sheet { position: absolute; z-index: 1; left: 14px; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); max-height: 58dvh; overflow-y: auto; display: grid; gap: 14px; padding: 20px; border-radius: 26px; background: var(--card); color: var(--ink); box-shadow: 0 8px 28px rgba(0, 0, 0, .25); animation: rise .45s cubic-bezier(.2, 1.2, .4, 1) both; }
+.win-sheet > * { margin: 0 !important; }
+.win-sheet .dialog-actions { display: flex; gap: 10px; }
+.win-sheet .dialog-actions button { flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 10px; min-width: 0; min-height: 56px; font-size: 18px; font-weight: 750; white-space: nowrap; }
+.win-sheet .dialog-actions button:last-child:not(:first-child) { flex-grow: 1.4; }
+.win-note { font-size: 13px; color: var(--muted); }
+.duel { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 22px; background: var(--card-2); }
+.duel > div { flex: 1; min-width: 0; }
+.duel strong { display: block; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+.duel div span { display: block; font-size: 13px; line-height: 1.4; color: var(--muted); }
+@media (min-width: 1000px) { .win-sheet { left: auto; right: 16px; bottom: 16px; width: 380px; max-height: calc(100dvh - 32px); } }
+@media (max-height: 640px) { .win-sheet { max-height: 50dvh; } .win-head { top: 20px; } .win-head h2 { font-size: 30px; } .win-head.long h2 { font-size: 24px; } }
 @keyframes rise { from { transform: translateY(60px); opacity: 0; } }
-.win .dialog-heading { margin-bottom: 4px; }
-.win .outcome-symbol { display: none; }
-.win .result-intro h3 { margin: 0 0 4px; }
-.win .result-intro p { margin: 0 0 14px; }
 .win-numbers { display: grid; grid-template-columns: auto 1fr; gap: 12px 28px; font-variant-numeric: tabular-nums; }
 .win-numbers strong { display: block; font-size: 40px; font-weight: 850; letter-spacing: -.05em; line-height: 1.1; color: var(--green); }
 .win-numbers > :first-child strong { color: var(--primary); }
 .win-numbers > div > span { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-.win .result-metrics { margin: 18px 0 14px; }
 .result-metrics.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .result-metrics.three dd { font-size: 18px; }
-:is(.win, .guide) .dialog-actions button { min-width: 0; padding-inline: 12px; white-space: nowrap; }
+.guide .dialog-actions button { min-width: 0; padding-inline: 12px; white-space: nowrap; }
 .track-sheet:empty { visibility: hidden; }
 .confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .confetti i { position: absolute; top: -14px; left: calc(var(--i) * 5.7% + 1%); width: 8px; height: 13px; border-radius: 2px; background: #16a34a; animation: fall calc(1.5s + mod(var(--i) * 7, 5) * .17s) calc(mod(var(--i) * 5, 7) * .07s) ease-in both; }
@@ -148,7 +167,7 @@ button.password-toggle:hover { background: var(--glass-btn); }
 .button-link.clear { background: var(--glass-btn); color: var(--ink); box-shadow: var(--glass-btn-rim); }
 
 @media (prefers-reduced-motion: reduce) {
-  .skeleton, .guide path, .app-dialog.win { animation: none; }
+  .skeleton, .guide path, .win-sheet { animation: none; }
   .confetti { display: none; }
 }
 

@@ -13,9 +13,12 @@ import ActivityResult, { isWin } from '../components/ActivityResult';
 import { acquireRecordingLock, deleteRecording, readRecording, saveRecording } from '../recordingStorage';
 import {
   basemapStyle, applyBasemap, mapSource, restartable, DEFAULT_CENTER, territoriesToGeoJSON,
-  addTerritoryLayers, addRouteLayers, setRouteData, clearRoute, attachTerritoryPopup, setMe, frameMe, celebrateBase,
+  addTerritoryLayers, addRouteLayers, setRouteData, clearRoute, attachTerritoryPopup, setMe, frameMe,
 } from '../mapConfig';
 import { loopHint } from '../loopHint';
+import { aboutSize, metresText } from '../land';
+import { landEstimate } from '../landEstimate';
+import { landTag, setLoopLand } from '../landMap';
 import { LocateControl } from '../locateControl';
 import { lastPlace, locationProblem, roughNote, watchMe } from '../location';
 
@@ -39,6 +42,23 @@ function gpsOptions(rules, activityType) {
     running: activityType === 1, maxAccuracy: rules?.maxAccuracyMeters, maxJumpSpeed: rules?.maxJumpSpeedMps,
     gapSeconds: rules?.routeGapSeconds, gapMeters: rules?.routeGapMeters,
   };
+}
+
+// How far to the start, and what closing the loop would win.
+function LoopMeter({ loop, land, meters, hiddenRadius }) {
+  const won = loop.closed && !!land;
+  const around = 2 * Math.PI * 26, part = loop.closed ? 1 : meters / (meters + loop.away);
+  const [title, detail] = won ? ['Loop closed!', 'Tap Claim it to win the green land.']
+    : loop.closed ? ['Make your loop wider', hiddenRadius > 0 ? `Land within about ${hiddenRadius} m of your start stays private.` : 'There is not enough space inside yet.']
+      : [`${metresText(loop.away)} to close your loop`, land ? 'Get back to your start to win the green land.' : 'Walk around and back to your start to win the land inside.'];
+  return (
+    <div className={`loop-meter ${won ? 'closed' : ''}`}>
+      <span className="loop-ring"><svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true"><circle cx="32" cy="32" r="26" />
+        <circle className="part" cx="32" cy="32" r="26" strokeDasharray={`${part * around} ${around}`} /></svg>
+        <Icon name={won ? 'check' : 'loop'} size={26} /></span>
+      <div><strong>{title}</strong><span>{detail}</span></div>
+    </div>
+  );
 }
 
 export default function Record() {
@@ -89,6 +109,10 @@ export default function Record() {
   const savingRef = useRef(false);
   const mountedRef = useRef(true);
   const mapRequestRef = useRef(0);
+  const landRef = useRef([]); // every base shown on the map now
+  const loopLandRef = useRef(() => {});
+  const loopShownRef = useRef(false);
+  const wholeLoopRef = useRef(false);
   const draftRef = useRef(null);
   const writeQueueRef = useRef(Promise.resolve());
   const releaseLockRef = useRef(null);
@@ -115,6 +139,12 @@ export default function Record() {
     : { coords: [...liveCoords, ...tail], breaks: liveBreaks });
   const active = mode === 'live' || mode === 'draw';
   const loop = useMemo(() => loopHint(livePoints, liveBreaks, head || undefined), [livePoints, liveBreaks, head]);
+  // The land this loop could win. It follows recorded points, not every move of the dot.
+  const hiddenRadius = rules?.hiddenRadiusMeters ?? 200;
+  const hasLoop = mode !== 'draw' && !!loop;
+  const land = useMemo(() => (hasLoop ? landEstimate(livePoints, hiddenRadius) : null), [hasLoop, livePoints, hiddenRadius]);
+  const claimable = !!(loop?.closed && land);
+  const winning = isWin(result);
   const unsaved = active || mode === 'review';
   const canFinish = (mode === 'review' && (drawn ? drawPoints.length >= 3 : livePoints.length >= 2)) ||
     (mode === 'live' && livePoints.length >= 2) || (mode === 'draw' && drawPoints.length >= 3);
@@ -267,6 +297,7 @@ export default function Record() {
         map.fitBounds(bounds, { padding: 50, maxZoom: 17, duration: 0 });
       }
       drawnBefore = true;
+      loopLandRef.current();
       loadTerritories();
     });
     attachTerritoryPopup(map, maplibregl.Popup);
@@ -335,25 +366,47 @@ export default function Record() {
     setRouteData(mapRef.current, coords, { closeLoop: mode === 'draw', showVertices: mode === 'draw', breaks });
   }, [liveCoords, liveBreaks, head, drawPoints, mode, accepted]);
 
-  // Show the new base filling up behind the result.
+  // Shade the land this loop could win, with the way back to the start.
+  loopLandRef.current = () => {
+    const showing = mode === 'live' || (mode === 'review' && busy);
+    const start = livePoints[0], now = head || last;
+    setLoopLand(mapRef.current, showing ? land : null, start && now ? [[now.lng, now.lat], [start.lng, start.lat]] : null, claimable);
+  };
+  useEffect(() => { loopLandRef.current(); }, [land, claimable, head, mode, busy]);
+  const landText = mode === 'live' && land ? claimable ? `About ${aboutSize(land.area)} to win` : `About ${aboutSize(land.area)}` : '';
   useEffect(() => {
     const map = mapRef.current;
-    if (!isWin(result) || !map) return;
-    let current = true;
-    api.territory(result.territory.territoryId).then((base) => {
-      if (!current || !map.style || !base?.boundary?.length) return;
-      // Its place in the layout: on screen it may still be sliding in.
-      const card = document.querySelector('.activity-result');
-      const bounds = new maplibregl.LngLatBounds();
-      base.boundary.forEach((point) => bounds.extend(point));
-      const beside = card.offsetLeft > window.innerWidth / 3;
-      map.setPadding({ top: 70, right: 0, bottom: 0, left: 0 });
-      map.fitBounds(bounds, { maxZoom: 17, duration: 0, padding: { top: 12, left: 24,
-        right: beside ? window.innerWidth - card.offsetLeft + 24 : 24, bottom: beside ? 40 : window.innerHeight - card.offsetTop + 16 } });
-      celebrateBase(map, base);
-    }).catch((error) => console.warn('The new base could not be shown on the map.', error.message));
-    return () => { current = false; celebrateBase(map, null); };
-  }, [result]);
+    if (!landText || !map) return;
+    const tag = landTag(map, land.label, { mark: '+', text: landText, mine: true });
+    return () => tag.remove();
+  }, [landText]);
+
+  // Near the end of a loop, show all of it instead of following the dot. Only once, and never
+  // while the map is moved by hand. Re-centring, or walking out of view, follows the dot again.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map?.style || mode !== 'live' || !land || !loop || loop.away > 250 || loopShownRef.current || !followingRef.current) return;
+    loopShownRef.current = true;
+    const bounds = new maplibregl.LngLatBounds();
+    livePoints.forEach((point) => bounds.extend([point.lng, point.lat]));
+    const camera = map.cameraForBounds(bounds, { padding: { top: 24, bottom: 24, left: 24, right: 64 }, maxZoom: map.getZoom() });
+    if (!camera || camera.zoom < 13) return; // too small to read, such as a long walk on a small phone
+    wholeLoopRef.current = true;
+    map.easeTo({ ...camera, duration: 700 });
+  }, [land, loop, mode]);
+
+  // Every base around a place, with the person's own.
+  async function fetchLand({ lat, lng }) {
+    const [mine, near] = await Promise.all([api.myTerritories(), api.nearbyTerritories(lat, lng, 3000)]);
+    return [...new Map([...near, ...mine].map((base) => [base.id, base])).values()];
+  }
+
+  function showLand(list) {
+    if (!list) { loadTerritories(); return; }
+    mapRequestRef.current++; // an older answer must not replace this
+    landRef.current = list;
+    mapSource(mapRef.current, 'territories')?.setData(territoriesToGeoJSON(list, user?.userId));
+  }
 
   async function loadTerritories() {
     const map = mapRef.current;
@@ -361,12 +414,10 @@ export default function Record() {
     const request = ++mapRequestRef.current;
     const center = map.getCenter();
     try {
-      const [mine, near] = await Promise.all([
-        api.myTerritories(), api.nearbyTerritories(center.lat, center.lng, 3000),
-      ]);
+      const list = await fetchLand(center);
       if (mapRef.current !== map || request !== mapRequestRef.current) return;
-      const unique = new Map([...near, ...mine].map((t) => [t.id, t]));
-      mapSource(map, 'territories')?.setData(territoriesToGeoJSON([...unique.values()], user?.userId));
+      landRef.current = list;
+      mapSource(map, 'territories')?.setData(territoriesToGeoJSON(list, user?.userId));
       setMapErr('');
     } catch (error) {
       if (mapRef.current === map && request === mapRequestRef.current) setMapErr(`Territory map unavailable: ${error.message}`);
@@ -494,6 +545,8 @@ export default function Record() {
     setAccepted(null); setHead(null); headRef.current = null;
     setPaused(false); follow(true);
     setDrawPoints([]); setLivePoints([]); setElapsed(0);
+    loopShownRef.current = false;
+    wholeLoopRef.current = false;
     setGps({ state: 'idle', accuracy: null, lastFix: 0 });
     setRecovered(false); setStoredAt(0);
     modeRef.current = 'idle';
@@ -523,6 +576,7 @@ export default function Record() {
 
   function follow(value) {
     followingRef.current = value;
+    wholeLoopRef.current = false;
     setFollowing(value);
     if (value && headRef.current) mapRef.current?.easeTo({ center: [headRef.current.lng, headRef.current.lat], duration: 300 });
   }
@@ -572,7 +626,8 @@ export default function Record() {
       setHead(headRef.current);
       const map = mapRef.current;
       // Follow the smoothed dot, but never fight a pinch-zoom.
-      if (map && followingRef.current && !map.isZooming()) {
+      if (wholeLoopRef.current && map && !map.isMoving() && !map.getBounds().contains([out.position.lng, out.position.lat])) wholeLoopRef.current = false;
+      if (map && followingRef.current && !wholeLoopRef.current && !map.isZooming()) {
         map.easeTo({ center: [out.position.lng, out.position.lat], duration: 300 });
       }
     }, (error) => {
@@ -650,6 +705,7 @@ export default function Record() {
       const coords = saved.route || [];
       setAccepted({ coords, breaks: saved.routeBreaks || [] });
       setRouteData(mapRef.current, coords, { breaks: saved.routeBreaks || [] });
+      if (isWin(saved)) { mapRequestRef.current++; return; } // the win shows the new land itself
       if (coords.length && mapRef.current) {
         const bounds = new maplibregl.LngLatBounds();
         coords.forEach((point) => bounds.extend(point));
@@ -759,7 +815,7 @@ export default function Record() {
   const gpsWaiting = gps.state === 'error' || gps.state === 'weak' || gps.state === 'locking' || staleGps;
 
   return (
-    <div className={`map-page ${unsaved ? 'recording' : ''}`}>
+    <div className={`map-page ${unsaved ? 'recording' : ''} ${winning ? 'winning' : ''}`}>
       <div ref={containerRef} className="map-fill" role="region" aria-label="Map of your route" />
 
       <div className="map-head">
@@ -785,18 +841,16 @@ export default function Record() {
 
       <section className="map-sheet track-sheet" ref={sheetRef} aria-label={unsaved ? 'Activity in progress' : 'Start recording'}>
         {unsaved && <>
+          {mode === 'live' && loop && <LoopMeter loop={loop} land={land} meters={liveMeters} hiddenRadius={hiddenRadius} />}
           <div className="track-stats">
             <div className="track-distance"><span>Distance</span><strong>{(meters / 1000).toFixed(2)}<small>km</small></strong></div>
             <div><span>Time</span><strong>{drawn ? '--' : formatDuration(elapsed)}</strong></div>
             <div><span>Pace /km</span><strong>{drawn ? '--' : formatPace(elapsed, liveMeters)}</strong></div>
           </div>
-          {minimum > 0 && <div className="track-target">
+          {minimum > 0 && !(mode === 'live' && loop && meters >= minimum) && <div className="track-target">
             <progress value={progress} max={100} aria-label="Progress toward minimum claim distance" />
             <span>{meters >= minimum ? 'Far enough to try for a base' : `${Math.ceil(minimum - meters)} m more to try for a base`}</span>
           </div>}
-          {mode === 'live' && loop && <p className={`track-loop ${loop.closed ? 'closed' : ''}`}><Icon name={loop.closed ? 'check' : 'loop'} size={18} />
-            {loop.closed ? 'Loop closed. Stop here to fill everything inside.'
-              : `Go back to your start to fill the loop: ${loop.away < 1000 ? `${loop.away} m` : `${(loop.away / 1000).toFixed(1)} km`}`}</p>}
           {paused && <p className="track-note">Time and distance are on hold. Resume when you start moving again.</p>}
           {recovered && <p className="track-note" role="status">Recovered recording. GPS is stopped, so only the part recorded before the interruption will be saved.</p>}
           {!canFinish && <p className="track-note">{mode === 'review'
@@ -807,8 +861,8 @@ export default function Record() {
             {mode === 'live' && <button className="secondary pause-recording" onClick={paused ? resume : pause} disabled={busy}>
               <Icon name={paused ? 'play' : 'pause'} />{paused ? 'Resume' : 'Pause'}</button>}
             <button className="finish-recording" onClick={finish} disabled={!canFinish || busy}>
-              <Icon name={mode === 'review' ? 'refresh' : 'stop'} />
-              {busy ? 'Saving...' : mode === 'review' ? recovered && !pendingRef.current ? 'Save recovered activity' : 'Retry save' : 'Stop & save'}
+              <Icon name={mode === 'review' ? 'refresh' : claimable ? 'check' : 'stop'} />
+              {busy ? 'Saving...' : mode === 'review' ? recovered && !pendingRef.current ? 'Save recovered activity' : 'Retry save' : claimable ? 'Claim it' : 'Stop & save'}
             </button>
           </div>
           <details className="track-more" open={mode === 'review' || undefined}>
@@ -837,6 +891,7 @@ export default function Record() {
       </section>
 
       {result && <ActivityResult result={result} coords={result.route || []} activityType={activityType}
+        stage={{ map: mapRef.current, before: landRef.current, fetchLand, showLand }}
         onClose={() => setResult(null)} onAnother={() => { reset(); setStep('choose'); }} />}
       {discardDialog}
     </div>

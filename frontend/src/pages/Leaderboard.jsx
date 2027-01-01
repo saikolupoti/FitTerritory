@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
 import BaseTabs from '../components/BaseTabs.jsx';
@@ -14,7 +14,8 @@ const METRICS = [
 ];
 
 export default function Leaderboard() {
-  const [weekly, setWeekly] = useState(false);
+  const location = useLocation();
+  const [weekly, setWeekly] = useState(location.state?.weekly === true); // opened from Home
   return (
     <div className="wrap stack">
       <h1 className="title">Leaderboard</h1>

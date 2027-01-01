@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import Icon from './Icon';
 import '../experience.css';
 
-export default function Modal({ title, children, onClose, className = '' }) {
+export default function Modal({ title, children, onClose, className = '', bare = false }) {
   const dialogRef = useRef(null);
 
   useLayoutEffect(() => {
@@ -24,12 +24,12 @@ export default function Modal({ title, children, onClose, className = '' }) {
             (event.clientX < bounds.left || event.clientX > bounds.right ||
              event.clientY < bounds.top || event.clientY > bounds.bottom)) onClose();
       }}>
-      <div className="dialog-heading">
+      {!bare && <div className="dialog-heading">
         <h2>{title}</h2>
         <button type="button" className="ghost icon-button" onClick={onClose} aria-label="Close dialog">
           <Icon name="close" />
         </button>
-      </div>
+      </div>}
       {children}
     </dialog>
   );

@@ -28,11 +28,11 @@ function separate(load, path) {
 
 export const [MapView, fetchMapView] = separate(() => import('./pages/MapView.jsx'), '/map');
 export const [Record, fetchRecord] = separate(() => import('./pages/Record.jsx'), '/record');
-export const [PreviewMap, fetchPreview] = separate(() => import('./components/PreviewMap.jsx'));
+export const [HomeMap, fetchHomeMap] = separate(() => import('./components/HomeMap.jsx'));
 
 // Fetch them while the phone is idle: Map opens at once, and a walk can be started without signal.
 export function fetchMapPages() {
-  const fetchAll = () => [fetchMapView, fetchRecord, fetchPreview].forEach((get) => get().catch(() => {})); // asked for again when opened
+  const fetchAll = () => [fetchMapView, fetchRecord, fetchHomeMap].forEach((get) => get().catch(() => {})); // asked for again when opened
   const idle = window.requestIdleCallback;
   const id = window.setTimeout(() => (idle ? idle(fetchAll, { timeout: 3000 }) : fetchAll()), 1500);
   return () => window.clearTimeout(id);

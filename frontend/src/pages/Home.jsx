@@ -1,11 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
 import { formatDuration } from '../activityPresentation';
 import Icon from '../components/Icon.jsx';
 import RouteThumb from '../components/RouteThumb.jsx';
-import TerritoryPreview from '../components/TerritoryPreview.jsx';
+import 'maplibre-gl/dist/maplibre-gl.css'; // here, so it stays before the theme styles
+import LoadGuard from '../components/LoadGuard.jsx';
+import useHere from '../components/useHere.js';
+import { findTargets, landSize, metresText } from '../land';
+import { HomeMap } from '../mapPages';
+import { daysLeft, ordinal } from '../progress';
 import Guide, { guideKey } from '../components/Guide.jsx';
 import { SkeletonBlock, SkeletonRows } from '../components/Skeleton.jsx';
 import ProgressCard from '../components/ProgressCard.jsx';
@@ -15,7 +20,7 @@ import '../home.css';
 
 const pending = () => ({ status: 'loading', data: null });
 const initialData = () => ({
-  profile: pending(), summary: pending(), territories: pending(), activities: pending(),
+  profile: pending(), summary: pending(), territories: pending(), activities: pending(), group: pending(),
 });
 const historyState = { tab: 'walks' };
 
@@ -43,10 +48,48 @@ function distance(meters) {
   return (meters / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 });
 }
 
-function area(sqm) {
-  return sqm >= 1_000_000
-    ? `${(sqm / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 2 })} km\u00b2`
-    : `${Math.round(sqm).toLocaleString()} m\u00b2`;
+const landMap = <div className="map-fill" />;
+const face = (name) => (name || '?')[0].toUpperCase();
+
+// The one thing to do next: a rival's land to take, or new land to claim.
+function TargetCard({ target, known, isNew, more, onMore, where, onStart }) {
+  const owner = target?.base.ownerUsername || 'a rival';
+  const [title, detail] = !known ? ['Finding your next target...', 'Looking at the land around you.']
+    : target ? [`Take ${owner}'s land`, `${target.within ? "You're standing on it." : target.fromBase ? `${metresText(target.away)} from your base.` : `${metresText(target.away)} away.`} ${landSize(target.base.areaSqM)} to win.`]
+      : isNew ? ['Claim your first land', "Walk any loop near you. What's inside becomes yours."]
+        : ['Grow your land', 'No rival land to take nearby. Walk a new loop beside yours.'];
+  return (
+    <section className="target-card" aria-label="Today's target">
+      <div className="target-top" aria-live="polite">
+        <span className={`face ${target ? '' : 'mine'}`} aria-hidden="true">{target ? face(target.base.ownerUsername) : <Icon name="loop" size={26} />}</span>
+        <div><small>Today's target</small><h2>{title}</h2><p>{detail}</p></div>
+        {more && <button type="button" className="ghost icon-button" onClick={onMore} aria-label="Show another target"><Icon name="refresh" /></button>}
+      </div>
+      {where.canAsk && <button type="button" className="home-text-button target-ask" onClick={where.ask}><Icon name="location" size={18} /> Use my location to find land near me</button>}
+      {where.problem && <p className="target-problem" role="status">{where.problem}</p>}
+      <div className="target-go">
+        <button type="button" onClick={() => onStart(0)}><Icon name="walk" size={24} /> Start a walk</button>
+        <button type="button" className="secondary" onClick={() => onStart(1)} aria-label="Start a run"><Icon name="run" size={24} /> Run</button>
+      </div>
+    </section>
+  );
+}
+
+// The nearest person in this week's group: the one to pass, or the one behind.
+function RivalRow({ entries, me }) {
+  const ahead = entries.filter((entry) => entry.points > me.points).at(-1);
+  const behind = ahead ? null : entries.find((entry) => entry !== me);
+  const other = ahead || behind;
+  if (!other) return null;
+  const gap = Math.abs(other.points - me.points), points = `${gap.toLocaleString()} ${gap === 1 ? 'point' : 'points'}`;
+  return (
+    <Link to="/leaderboard" state={{ weekly: true }} className="rival-row">
+      <span className="face" aria-hidden="true">{face(other.username)}</span>
+      <span className="grow"><strong>{gap === 0 ? `${other.username} is level with you` : `${other.username} is ${points} ${ahead ? 'ahead' : 'behind'}`}</strong>
+        <span>{ahead ? gap <= 300 ? 'One good walk could put you in front' : `${daysLeft()} to catch up` : 'Keep walking to stay in front'}</span></span>
+      <Icon name="chevron-right" size={18} />
+    </Link>
+  );
 }
 
 function ResourceNotice({ resource, label, retry, waiting }) {
@@ -99,6 +142,7 @@ export default function Home() {
       ]))],
       ['territories', () => api.myTerritories().then(requireList)],
       ['activities', () => api.myActivities(3).then(requireList)],
+      ['group', () => api.weeklyGroup().then((value) => requireList(value?.entries))],
     ];
     // Each section settles independently; a failed map request must not hide today's activity.
     for (const [key, query] of queries) {
@@ -131,53 +175,63 @@ export default function Home() {
     catch (error) { console.warn('The guide may be shown again.', error.name); }
   }
   const mine = territories.data;
-  const dateLabel = new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   const recent = activities.data?.slice(0, 3);
   const start = (activityType) => nav('/record', { state: { activityType } });
+  const entries = resources.group.data;
+  const me = entries?.find((entry) => entry.userId === user?.userId);
+
+  // Land around the person, or around their newest base while their location is unknown.
+  const where = useHere();
+  const { here, settled } = where;
+  const landKnown = territories.status !== 'loading';
+  const centre = here || (settled && mine?.[0] ? { lat: mine[0].centerLat, lng: mine[0].centerLng } : null);
+  const area = centre && landKnown ? `${centre.lat.toFixed(2)},${centre.lng.toFixed(2)}` : ''; // about 1 km
+  const [near, setNear] = useState(null);
+  useEffect(() => {
+    if (!area) return;
+    let active = true;
+    api.nearbyTerritories(centre.lat, centre.lng, 5000).then(requireList).then(
+      (list) => { if (active) setNear(list); },
+      (error) => { console.warn('Land nearby could not be loaded.', error.message); if (active) setNear((before) => before || []); });
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [area, refresh]);
+
+  const own = useMemo(() => mine || [], [mine]);
+  const bases = useMemo(() => [...new Map([...own, ...(near || [])].map((base) => [base.id, base])).values()], [own, near]);
+  const placeLng = centre?.lng, placeLat = centre?.lat, fromBase = !here;
+  const targets = useMemo(() => (placeLat === undefined ? [] : findTargets(near || [], user?.userId, [placeLng, placeLat])
+    .map((target) => ({ ...target, fromBase, within: target.within && !fromBase }))), [near, user?.userId, placeLng, placeLat, fromBase]);
+  const [turn, setTurn] = useState(0);
+  const target = targets.length ? targets[turn % targets.length] : null;
+  const known = landKnown && settled && (near !== null || !centre);
+  const noLand = territories.status === 'ready' && own.length === 0;
 
   return (
-    <main className="home-page">
-      <section className="home-hero" aria-label="Today">
-        <div className="home-hero-top"><h1>Hello, {user?.username || 'explorer'}</h1><time>{dateLabel}</time></div>
-        <div className={summary.status === 'ready' ? undefined : 'home-hero-loading'}>
-          {summary.status === 'loading' && <SkeletonBlock height={90} label="Loading today's progress..." />}
-          {summary.status === 'error' && <p>Today's progress is unavailable.</p>}
-          {summary.status === 'ready' && <>
-            <strong className="home-distance">{distance(today.todayDistanceMeters)}<small>km today</small></strong>
-            <p className="home-hero-detail">{today.todayActivities === 0 ? 'No walks yet today.'
-              : `${formatDuration(today.todayDurationSeconds)} over ${today.todayActivities} ${today.todayActivities === 1 ? 'activity' : 'activities'}`}</p>
-          </>}
-        </div>
-        <div className="home-start">
-          <button type="button" className="walk" onClick={() => start(0)}><Icon name="walk" size={24} /> Start a walk</button>
-          <button type="button" className="run" onClick={() => start(1)} aria-label="Start a run"><Icon name="run" size={24} /> Run</button>
-        </div>
+    <main className="home2">
+      <h1 className="sr-only">Home</h1>
+      <section className="home2-map" aria-label="Land near you">
+        <LoadGuard className="home-map-problem"><HomeMap bases={bases} mine={own} userId={user?.userId} here={here} target={target} example={known && noLand && !target} waiting={landMap} /></LoadGuard>
+        {own.length > 0 && <Link to="/bases" className="map-chip"><strong>{landSize(own.reduce((sum, base) => sum + (base.areaSqM || 0), 0))}</strong>
+          <span>is yours, {own.length.toLocaleString()} {own.length === 1 ? 'base' : 'bases'}</span></Link>}
       </section>
-
+      <div className="home2-body">
+      <TargetCard target={target} known={known} isNew={noLand} more={targets.length > 1} onMore={() => setTurn((value) => value + 1)} where={where} onStart={start} />
       <RecordingRecoveryNotice key={user.userId} userId={user.userId} />
       <ResourceNotice resource={summary.status === 'error' ? summary : profile} label="Your progress" retry={retry} waiting={<SkeletonBlock height={90} label="Loading your progress..." />} />
 
-      {profile.status === 'ready' && <section className="home-stats" aria-label="Your progress">
-        <div><strong>{profile.data.streakCount.toLocaleString()}</strong><span>day streak</span></div>
+      {summary.status === 'ready' && profile.status === 'ready' && <section className="home-stats" aria-label="Your numbers">
+        <div><strong>{distance(today.todayDistanceMeters)}</strong><span>km today</span></div>
         <div><strong>{profile.data.totalPoints.toLocaleString()}</strong><span>points</span></div>
-        <Link to="/bases"><strong>{mine ? mine.length.toLocaleString() : '\u2013'}</strong><span>{mine?.length === 1 ? 'base' : 'bases'}</span></Link>
+        <Link to="/leaderboard" state={{ weekly: true }}><strong>{me ? ordinal(me.rank) : '\u2013'}</strong><span>this week</span></Link>
       </section>}
 
       {profile.data?.streak && profile.data.level && <ProgressCard profile={profile.data} />}
 
       <WeekGoal key={user.userId} userId={user.userId} refresh={refresh} />
 
-      <div className="home-main-grid">
-        <section className="home-section" aria-labelledby="home-territory-title">
-          <div className="home-section-heading"><h2 id="home-territory-title">Your territory</h2><Link to="/map">Open map</Link></div>
-          <ResourceNotice resource={territories} label="Your territory" retry={retry} waiting={<SkeletonBlock height="clamp(260px, 38dvh, 380px)" label="Loading your territory..." />} />
-          {territories.status === 'ready' && <div className="home-map">
-            <TerritoryPreview territories={mine} userId={user?.userId} />
-            {mine.length > 0 && <div className="home-map-label">
-              <strong>{area(mine.reduce((sum, territory) => sum + (territory.areaSqM || 0), 0))}</strong><span>held by you</span>
-            </div>}
-          </div>}
-        </section>
+      {me && <RivalRow entries={entries} me={me} />}
+      {territories.status === 'error' && <ResourceNotice resource={territories} label="Your land" retry={retry} />}
 
         <section className="home-section" aria-labelledby="home-recent-title">
           <div className="home-section-heading"><h2 id="home-recent-title">Latest activities</h2>

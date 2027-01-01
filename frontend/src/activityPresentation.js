@@ -53,3 +53,23 @@ export function territoryOutcome(result) {
   return { label: 'No claim', title: 'Saved, but no base this time', icon: 'route',
     description: result.note || 'A longer route has a better chance. The first and last 200 m or so stay hidden and are not claimed.' };
 }
+
+// The three moments of a win: what there was, the change, and the result.
+export function winStory(result) {
+  const { action, overlapPercentage, previousOwnerUsername } = result.territory;
+  const end = result.isClosedRoute ? 'loop' : 'route';
+  const first = { detail: 'Your walk', title: result.isClosedRoute ? 'You walked a loop' : 'You walked a new route' };
+  const fill = { detail: 'Filling your land', title: 'Claiming it' };
+  if (action === 'Captured') {
+    const rival = previousOwnerUsername || 'A rival', them = previousOwnerUsername || 'a rival', all = overlapPercentage >= 99.5;
+    return { rival, first: { detail: `${rival} held this land`, title: `${rival}'s land` },
+      fill: { detail: 'Taking it over', title: "It's turning green" },
+      done: all ? { detail: `${rival} lost it. You won it.`, title: `You took ${them}'s land!` }
+        : { detail: 'Part of their land is yours now.', title: `You took ground from ${them}!` } };
+  }
+  if (action === 'Defended') return { rival: null, first, fill: { detail: 'Joining your land', title: 'Making it stronger' },
+    done: { detail: 'This walk joined a base you already had.', title: 'Your land is stronger!' } };
+  if (action === 'Shared') return { rival: null, first, fill,
+    done: { detail: 'Someone else claimed here moments ago, so you both keep it.', title: 'You share this land' } };
+  return { rival: null, first, fill, done: { detail: `Your ${end} turned into land.`, title: 'This land is yours!' } };
+}

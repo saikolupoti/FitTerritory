@@ -73,3 +73,28 @@
   .track-stats .track-distance strong { font-size: 40px; }
   .track-actions button { min-height: 48px; }
 }
+
+/* Labels on land */
+.land-tag { display: flex; align-items: center; gap: 7px; max-width: 240px; padding: 4px 12px 4px 4px; border-radius: 99px; font-size: 14px; font-weight: 750; color: var(--ink); white-space: nowrap; pointer-events: none; }
+.land-tag span { overflow: hidden; text-overflow: ellipsis; }
+.land-tag i { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: #fff; font-style: normal; font-weight: 800; background: #6D28D9; }
+.land-tag.mine i { background: #14773A; }
+
+/* While walking: how far to close the loop */
+.loop-meter { display: flex; align-items: center; gap: 14px; }
+.loop-meter > div { min-width: 0; }
+.loop-ring { position: relative; flex: none; display: grid; place-items: center; width: 64px; height: 64px; color: var(--green); }
+.loop-ring svg:first-child { position: absolute; inset: 0; transform: rotate(-90deg); }
+.loop-ring circle { fill: none; stroke: var(--card-2); stroke-width: 7; }
+.loop-ring .part { stroke: #16a34a; stroke-linecap: round; transition: stroke-dasharray .4s ease; }
+.loop-meter strong { display: block; font-size: 20px; font-weight: 800; letter-spacing: -.03em; line-height: 1.2; }
+.loop-meter div > span { display: block; font-size: 14px; line-height: 1.35; margin-top: 3px; color: var(--ink-2); }
+.loop-meter.closed { background: #14773A; color: #fff; margin: -8px -8px 0; padding: 10px; border-radius: 20px; }
+.loop-meter.closed :is(.loop-ring, div > span) { color: #fff; }
+.loop-meter.closed circle { stroke: rgba(255, 255, 255, .3); }
+.loop-meter.closed .part { stroke: #fff; }
+
+/* A win: only the map is left, under the stage in experience.css */
+.map-page.winning :is(.map-head, .map-alerts, .map-sheet, .maplibregl-ctrl-top-right) { visibility: hidden; }
+.map-page.winning .maplibregl-ctrl-bottom-right { bottom: 0; right: 0; }
+.app:has(.map-page.winning) .bottomnav { display: none; }

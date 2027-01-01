@@ -9,6 +9,7 @@ export default function useMapSheet(mapRef, sheetRef, coverRef, deps) {
     if (!sheet || !cover) return;
     const page = sheet.parentElement;
     const update = () => {
+      if (page.classList.contains('winning')) return; // a win frames the map itself
       const beside = sheet.offsetWidth < page.offsetWidth * 0.7; // desktop: a panel at the side
       const gap = page.offsetHeight - sheet.offsetTop - sheet.offsetHeight; // the floating menu below
       page.style.setProperty('--sheet', beside ? '0px' : `${sheet.offsetHeight + gap}px`);

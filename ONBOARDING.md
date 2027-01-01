@@ -311,11 +311,13 @@ Errors look like `{ "error": "message" }`.
 - Colours are CSS variables in `styles.css`; dark mode overrides them. Use the variables: orange for actions and the route, green for your bases, violet for rivals, red only for errors.
 - Below 1000 px the menu is a glass bar floating over the page. `--nav-space` in `styles.css` is the room it needs; anything fixed to the bottom must sit above it. Wider screens use a side menu.
 - `/map` and `/record` are full-screen maps with floating panels (`map-screens.css`). `useMapSheet.js` tells the map which part a panel covers.
-- After a save, `ActivityResult.jsx` celebrates a new base and `Record.jsx` fills it in on the map. `ShareCard.jsx` and `shareImage.js` make a picture to share. Pictures leave the app, so they show only the parts of a route inside bases, never the start or finish, a map or a place name. Keep it that way.
+- After a save, `ActivityResult.jsx` shows the result. A new, taken or stronger base plays as a short scene in `WinStage.jsx`, on the recording page's own map; it can be skipped, is not played with reduced motion, and shows flat land on slow phones. `ShareCard.jsx` and `shareImage.js` make a picture to share. Pictures leave the app, so they show only the parts of a route inside bases, never the start or finish, a map or a place name. Keep it that way.
+- Home opens on `HomeMap.jsx` with one target, chosen by `land.js` from nearby bases. Land claimed in the last hour is skipped because the server protects it. Home never asks for location by itself (`useHere.js`).
+- `landEstimate.js` shades the land a walk could win. It copies the server's rules only as an estimate; the server decides the real area. `landMap.js` draws land on any map.
 - `loopHint.js` guides people back to their start. Its distance follows `LoopClosureMeters` in `GeoService.cs`; change both together.
 - The weekly goal (`WeekGoal.jsx`, 1 to 100 km, picked with `Wheel.jsx`) and "guide seen" are kept on the device only, not on the server.
 - The maps' locate button is `locateControl.js`, not MapLibre's own: that one waits for a new GPS reading even when the position is known.
-- The map library is most of the code, so `mapPages.jsx` loads it separately and fetches it in the background. Do not import `maplibre-gl`, `MapView`, `Record` or `PreviewMap` from other screens.
+- The map library is most of the code, so `mapPages.jsx` loads it separately and fetches it in the background. Do not import `maplibre-gl`, `MapView`, `Record` or `HomeMap` from other screens.
 - Files under `/assets` are cached for a year because their names change with their content; `index.html` is checked on every visit.
 - `glass.css` holds the glass look for buttons, menus and floating panels, and the shadows that raise blocks off the page. It loads last, from `main.jsx`. Text and lists stay on solid backgrounds.
 - Maps look for the person at once (`location.js`), without waiting for map tiles. Phones can restart a page's graphics, so read map sources through `mapSource` and redraw on every `style.load`.

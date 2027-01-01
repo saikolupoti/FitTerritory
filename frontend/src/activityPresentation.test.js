@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { timeAgo } from './activityPresentation.js';
+import { timeAgo, winStory } from './activityPresentation.js';
 
 test('timeAgo reads naturally and falls back to a date', () => {
   const now = Date.UTC(2026, 5, 15, 12);
@@ -15,4 +15,15 @@ test('timeAgo reads naturally and falls back to a date', () => {
   assert.equal(ago(6 * 1440), '6 days ago');
   assert.match(ago(8 * 1440), /2026/);
   assert.equal(timeAgo('nonsense', now), 'Date unavailable');
+});
+
+test('winStory says what really happened', () => {
+  const story = (territory, isClosedRoute = true) => winStory({ isClosedRoute, territory });
+  assert.equal(story({ action: 'Created' }).done.title, 'This land is yours!');
+  assert.equal(story({ action: 'Created' }, false).first.title, 'You walked a new route');
+  assert.equal(story({ action: 'Captured', overlapPercentage: 100, previousOwnerUsername: 'Ravi' }).done.title, "You took Ravi's land!");
+  assert.equal(story({ action: 'Captured', overlapPercentage: 40, previousOwnerUsername: 'Ravi' }).done.title, 'You took ground from Ravi!');
+  assert.equal(story({ action: 'Captured', overlapPercentage: 100, previousOwnerUsername: null }).done.title, "You took a rival's land!");
+  assert.equal(story({ action: 'Defended' }).rival, null);
+  assert.ok(story({ action: 'Something new' }).done.title);
 });
