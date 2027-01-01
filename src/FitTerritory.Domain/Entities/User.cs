@@ -16,6 +16,9 @@ public class User
     public int TotalPoints { get; set; }
     public int StreakCount { get; set; }
     public DateOnly? LastActivityDate { get; set; }
+    // The latest missed day that a rest day covered.
+    public DateOnly? LastRestDay { get; set; }
+    public int BestStreak { get; set; }
 
     public PrivacyLevel PrivacyLevel { get; set; } = PrivacyLevel.Public;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

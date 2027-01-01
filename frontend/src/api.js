@@ -90,6 +90,10 @@ export const api = {
     return request(`/leaderboard?${q.toString()}`);
   },
 
+  // ---- Progress ----
+  progress: () => request(`/progress?utcOffsetMinutes=${utcOffsetMinutes()}`),
+  weeklyGroup: () => request(`/progress/weekly-group?utcOffsetMinutes=${utcOffsetMinutes()}`),
+
   // ---- Notifications ----
   notifications: (unreadOnly = false) =>
     request(`/notifications?unreadOnly=${unreadOnly}`),

@@ -16,6 +16,7 @@ public class ActivityService : IActivityService
     private readonly IGeoService _geo;
     private readonly ITerritoryService _territories;
     private readonly INotificationService _notifications;
+    private readonly IProgressService _progress;
     private readonly ActivitySettings _cfg;
 
     public ActivityService(
@@ -23,12 +24,14 @@ public class ActivityService : IActivityService
         IGeoService geo,
         ITerritoryService territories,
         INotificationService notifications,
+        IProgressService progress,
         IOptions<ActivitySettings> cfg)
     {
         _db = db;
         _geo = geo;
         _territories = territories;
         _notifications = notifications;
+        _progress = progress;
         _cfg = cfg.Value;
     }
 
@@ -262,9 +265,11 @@ public class ActivityService : IActivityService
         if (user != null)
         {
             user.TotalPoints += earned;
-            (user.StreakCount, user.LastActivityDate) = LocalDay.Advance(
-                user.StreakCount, user.LastActivityDate,
-                LocalDay.Of(activity.EndTime.Value, utcOffsetMinutes));
+            var day = LocalDay.Of(activity.EndTime.Value, utcOffsetMinutes);
+            (user.StreakCount, user.LastActivityDate, user.LastRestDay) = LocalDay.Advance(
+                user.StreakCount, user.LastActivityDate, user.LastRestDay, day);
+            user.BestStreak = Math.Max(user.BestStreak, user.StreakCount);
+            await _progress.RecordAsync(user, earned, day);
         }
 
         activity.Status = ActivityStatus.Completed;

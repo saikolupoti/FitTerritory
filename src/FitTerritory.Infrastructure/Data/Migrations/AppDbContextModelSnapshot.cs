@@ -270,6 +270,9 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<int>("BestStreak")
+                        .HasColumnType("integer");
+
                     b.Property<string>("City")
                         .HasColumnType("text");
 
@@ -285,6 +288,9 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(200)");
 
                     b.Property<DateOnly?>("LastActivityDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("LastRestDay")
                         .HasColumnType("date");
 
                     b.Property<string>("PasswordHash")
@@ -311,6 +317,27 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("Users");
+                });
+
+            modelBuilder.Entity("FitTerritory.Domain.Entities.WeeklyScore", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("WeekStart")
+                        .HasColumnType("date");
+
+                    b.Property<int>("GroupNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Points")
+                        .HasColumnType("integer");
+
+                    b.HasKey("UserId", "WeekStart");
+
+                    b.HasIndex("WeekStart", "GroupNumber");
+
+                    b.ToTable("WeeklyScores");
                 });
 
             modelBuilder.Entity("FitTerritory.Domain.Entities.Activity", b =>
@@ -377,6 +404,17 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Owner");
+                });
+
+            modelBuilder.Entity("FitTerritory.Domain.Entities.WeeklyScore", b =>
+                {
+                    b.HasOne("FitTerritory.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("FitTerritory.Domain.Entities.Activity", b =>

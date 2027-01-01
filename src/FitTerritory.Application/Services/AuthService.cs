@@ -119,11 +119,12 @@ public class AuthService : IAuthService
             throw new AppException("Password is too long (max 72 bytes).");
     }
 
-    private static ProfileResponse ToProfile(User user, int utcOffsetMinutes = 0) => new(
-        user.Id, user.Username, user.Email, user.City,
-        user.TotalPoints,
-        LocalDay.Current(user.StreakCount, user.LastActivityDate, LocalDay.Of(DateTime.UtcNow, utcOffsetMinutes)),
-        user.LastActivityDate, user.CreatedAt);
+    private static ProfileResponse ToProfile(User user, int utcOffsetMinutes = 0)
+    {
+        var streak = Levels.StreakOf(user, LocalDay.Of(DateTime.UtcNow, utcOffsetMinutes));
+        return new(user.Id, user.Username, user.Email, user.City, user.TotalPoints,
+            streak.Count, user.LastActivityDate, user.CreatedAt, streak, Levels.Of(user.TotalPoints));
+    }
 
     public async Task UpdateDeviceTokenAsync(Guid userId, string deviceToken)
     {

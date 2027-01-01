@@ -170,7 +170,7 @@ a:hover { text-decoration: underline; }
 }
 button.row-button:hover, a.row-button:hover { background: transparent; color: var(--primary); text-decoration: none; }
 .row-button strong { display: block; font-size: 18px; font-weight: 750; letter-spacing: -.02em; line-height: 1.35; overflow-wrap: anywhere; }
-.row-button .grow > span, .row-button time { display: block; font-size: 13px; color: var(--muted); }
+.row-button .grow > span, .row-button time { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .row-button > .icon { color: var(--muted); }
 .row-button > b { flex: none; font-size: 18px; font-variant-numeric: tabular-nums; }
 .row-button > svg { flex: none; }

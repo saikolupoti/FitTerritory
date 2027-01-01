@@ -5,6 +5,7 @@ import { useAuth } from '../auth.jsx';
 import BaseTabs from '../components/BaseTabs.jsx';
 import Icon from '../components/Icon.jsx';
 import { SkeletonRows } from '../components/Skeleton.jsx';
+import WeeklyGroup from '../components/WeeklyGroup.jsx';
 
 const METRICS = [
   { key: 'points', label: 'Points', unit: '' },
@@ -13,6 +14,21 @@ const METRICS = [
 ];
 
 export default function Leaderboard() {
+  const [weekly, setWeekly] = useState(false);
+  return (
+    <div className="wrap stack">
+      <h1 className="title">Leaderboard</h1>
+      <BaseTabs active="board" />
+      <div className="theme-seg" role="group" aria-label="Leaderboard period">
+        <button className={weekly ? '' : 'active'} aria-pressed={!weekly} onClick={() => setWeekly(false)}>All time</button>
+        <button className={weekly ? 'active' : ''} aria-pressed={weekly} onClick={() => setWeekly(true)}>Weekly group</button>
+      </div>
+      {weekly ? <WeeklyGroup /> : <AllTime />}
+    </div>
+  );
+}
+
+function AllTime() {
   const { user } = useAuth();
   const [metric, setMetric] = useState('points');
   const [scope, setScope] = useState('global');
@@ -49,10 +65,7 @@ export default function Leaderboard() {
   });
 
   return (
-    <div className="wrap stack">
-      <h1 className="title">Leaderboard</h1>
-      <BaseTabs active="board" />
-
+    <>
       <div className="board-filters">
         <div className="scope" role="group" aria-label="Rank by">
           {METRICS.map((m) => (
@@ -103,6 +116,6 @@ export default function Leaderboard() {
         </ol>
         {entries.length > 0 && <p className="list-note">Tap a player to see their area on the map.</p>}
       </>}
-    </div>
+    </>
   );
 }

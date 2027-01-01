@@ -8,6 +8,7 @@ import RouteThumb from '../components/RouteThumb.jsx';
 import TerritoryPreview from '../components/TerritoryPreview.jsx';
 import Guide, { guideKey } from '../components/Guide.jsx';
 import { SkeletonBlock, SkeletonRows } from '../components/Skeleton.jsx';
+import ProgressCard from '../components/ProgressCard.jsx';
 import WeekGoal from '../components/WeekGoal.jsx';
 import RecordingRecoveryNotice from '../components/RecordingRecoveryNotice.jsx';
 import '../home.css';
@@ -161,6 +162,8 @@ export default function Home() {
         <div><strong>{profile.data.totalPoints.toLocaleString()}</strong><span>points</span></div>
         <Link to="/bases"><strong>{mine ? mine.length.toLocaleString() : '\u2013'}</strong><span>{mine?.length === 1 ? 'base' : 'bases'}</span></Link>
       </section>}
+
+      {profile.data?.streak && profile.data.level && <ProgressCard profile={profile.data} />}
 
       <WeekGoal key={user.userId} userId={user.userId} refresh={refresh} />
 

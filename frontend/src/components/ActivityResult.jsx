@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { formatDuration, formatPace, territoryOutcome } from '../activityPresentation';
 import Icon from './Icon';
 import Modal from './Modal';
+import NewlyEarned from './NewlyEarned';
 import RouteThumb from './RouteThumb';
 import ShareCard from './ShareCard';
 
@@ -51,6 +52,7 @@ export default function ActivityResult({ result, coords, activityType, onClose, 
       {!win && coords.length >= 2 && <div className="result-route">
         <RouteThumb coords={coords} breaks={result.routeBreaks} size={360} height={190} />
       </div>}
+      {counted && !result.isReplay && <NewlyEarned result={result} />}
       <dl className={`result-metrics ${win ? 'three' : ''}`}>
         <div><dt>Distance</dt><dd>{(result.distanceMeters / 1000).toFixed(2)} <small>km</small></dd></div>
         <div><dt>Time</dt><dd>{formatDuration(result.durationSeconds)}</dd></div>

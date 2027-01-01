@@ -13,6 +13,7 @@ public static class DependencyInjection
         services.AddScoped<ITerritoryService, TerritoryService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<ILeaderboardService, LeaderboardService>();
+        services.AddScoped<IProgressService, ProgressService>();
         services.AddScoped<IJwtTokenGenerator, JwtTokenGenerator>();
         services.AddSingleton<IGeoService, GeoService>();
         services.AddSingleton<PrivacyZones>();

@@ -89,18 +89,18 @@ public class RuleTests
     {
         const int india = 330;
         int streak = 0;
-        DateOnly? last = null;
+        DateOnly? last = null, rest = null;
         foreach (var utc in new[] { "2026-12-07T00:30Z", "2026-12-07T23:30Z", "2026-12-09T00:30Z" }) // 6:00, 5:00, 6:00 IST
-            (streak, last) = LocalDay.Advance(streak, last,
+            (streak, last, rest) = LocalDay.Advance(streak, last, rest,
                 LocalDay.Of(DateTimeOffset.Parse(utc).UtcDateTime, india));
         Assert.Equal(3, streak);
 
         var day = last!.Value;
-        Assert.Equal((3, day), LocalDay.Advance(3, day, day));             // same day
-        Assert.Equal((3, day), LocalDay.Advance(3, day, day.AddDays(-2))); // late upload
-        Assert.Equal(1, LocalDay.Advance(3, day, day.AddDays(2)).Streak);  // missed a day
-        Assert.Equal(3, LocalDay.Current(3, day, day.AddDays(1)));
-        Assert.Equal(0, LocalDay.Current(3, day, day.AddDays(2)));
+        Assert.Equal((3, day, null), LocalDay.Advance(3, day, null, day));             // same day
+        Assert.Equal((3, day, null), LocalDay.Advance(3, day, null, day.AddDays(-2))); // late upload
+        Assert.Equal(1, LocalDay.Advance(3, day, null, day.AddDays(3)).Streak);        // missed two days
+        Assert.Equal(3, LocalDay.Current(3, day, null, day.AddDays(1)));
+        Assert.Equal(0, LocalDay.Current(3, day, null, day.AddDays(3)));
     }
 
     [Fact]

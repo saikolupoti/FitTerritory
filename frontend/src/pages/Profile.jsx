@@ -201,6 +201,7 @@ export default function Profile() {
         <div><strong>{(prof.streakCount ?? 0).toLocaleString()}</strong><span>day streak</span></div>
         <Link to="/leaderboard"><Icon name="trophy" size={26} /><span>Leaderboard</span></Link>
       </section>}
+      <Link className="button-link clear" to="/progress"><Icon name="activity" /> Badges, bests and your week</Link>
 
       <section aria-labelledby="account-heading">
         <h2 id="account-heading" className="section-heading">Account</h2>

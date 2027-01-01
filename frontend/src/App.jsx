@@ -12,6 +12,7 @@ import Leaderboard from './pages/Leaderboard.jsx';
 import MyBases from './pages/MyBases.jsx';
 import Notifications from './pages/Notifications.jsx';
 import Profile from './pages/Profile.jsx';
+import Progress from './pages/Progress.jsx';
 import Icon from './components/Icon.jsx';
 
 function RequireAuth({ children }) {
@@ -112,6 +113,7 @@ export default function App() {
       <Route path="/leaderboard" element={<RequireAuth><Shell><Leaderboard /></Shell></RequireAuth>} />
       <Route path="/bases" element={<RequireAuth><Shell><MyBases /></Shell></RequireAuth>} />
       <Route path="/profile" element={<RequireAuth><Shell><Profile /></Shell></RequireAuth>} />
+      <Route path="/progress" element={<RequireAuth><Shell><Progress key={user?.userId} /></Shell></RequireAuth>} />
       <Route path="/alerts" element={<RequireAuth><Shell><Notifications /></Shell></RequireAuth>} />
 
       <Route path="*" element={<Navigate to="/" replace />} />

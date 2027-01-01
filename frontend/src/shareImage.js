@@ -50,7 +50,8 @@ const load = (src) => new Promise((resolve, reject) => {
 });
 
 // facts: [{ value, label }], the first is the big one.
-export async function shareImage({ title, facts, route, breaks, bases }) {
+// days: seven distances, Monday first, drawn as bars in place of a route.
+export async function shareImage({ title, facts, route, breaks, bases, days }) {
   const W = 1080, H = 1350, art = 800;
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
@@ -61,7 +62,19 @@ export async function shareImage({ title, facts, route, breaks, bases }) {
   // How much is cut differs every time, so several pictures of one walk do not add up.
   const lines = publicRoute(route, breaks, bases, 200 * (1 + Math.random()));
   const shown = (bases || []).filter((base) => lines.some((line) => line.some((point) => inBase(point, base))));
-  if (shown.length) {
+  if (days) {
+    const most = Math.max(...days, 1);
+    ctx.textAlign = 'center';
+    days.forEach((meters, i) => {
+      const [x, height] = [84 + i * 134, meters > 0 ? Math.max(28, meters / most * 420) : 14];
+      ctx.fillStyle = meters > 0 ? (meters === most ? '#fc4c02' : '#22b054') : '#3a342f';
+      ctx.beginPath(); ctx.roundRect(x, 690 - height, 108, height, 14); ctx.fill();
+      ctx.font = '600 32px -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+      ctx.fillStyle = '#b8aea1'; ctx.fillText('MTWTFSS'[i], x + 54, 742);
+      if (meters > 0) { ctx.fillStyle = '#fff'; ctx.fillText((meters / 1000).toFixed(1), x + 54, 672 - height); }
+    });
+    ctx.textAlign = 'start';
+  } else if (shown.length) {
     const glow = ctx.createRadialGradient(W / 2, art / 2, 40, W / 2, art / 2, 620);
     glow.addColorStop(0, 'rgba(22, 163, 74, .3)');
     glow.addColorStop(1, 'rgba(22, 163, 74, 0)');

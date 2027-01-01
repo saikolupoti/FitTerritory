@@ -1,3 +1,4 @@
+using FitTerritory.Application.Common;
 using FitTerritory.Application.Interfaces;
 using FitTerritory.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -16,6 +17,7 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<Territory> Territories => Set<Territory>();
     public DbSet<Capture> Captures => Set<Capture>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<WeeklyScore> WeeklyScores => Set<WeeklyScore>();
 
     public Task<IDbContextTransaction> BeginTransactionAsync() =>
         Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
@@ -47,6 +49,12 @@ public class AppDbContext : DbContext, IAppDbContext
     protected override void OnModelCreating(ModelBuilder builder)
     {
         builder.HasPostgresExtension("postgis");
+        builder.HasDbFunction(typeof(DbJson).GetMethod(nameof(DbJson.Contains))!, f =>
+        {
+            f.HasName("jsonb_contains").IsBuiltIn();
+            f.HasParameter("json").HasStoreType("jsonb");
+            f.HasParameter("part").HasStoreType("jsonb");
+        });
 
         builder.Entity<User>(e =>
         {
@@ -117,6 +125,16 @@ public class AppDbContext : DbContext, IAppDbContext
             e.HasOne(c => c.Territory)
                 .WithMany(t => t.Captures)
                 .HasForeignKey(c => c.TerritoryId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<WeeklyScore>(e =>
+        {
+            e.HasKey(s => new { s.UserId, s.WeekStart });
+            e.HasIndex(s => new { s.WeekStart, s.GroupNumber });
+            e.HasOne(s => s.User)
+                .WithMany()
+                .HasForeignKey(s => s.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

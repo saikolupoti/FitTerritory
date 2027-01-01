@@ -51,7 +51,7 @@
 /* Depth: light comes from above. Blocks rest above the page, buttons go down when pressed,
    boxes you type in are sunk. Lift on hover is only for a mouse; phones get the press. */
 .home-hero { background: var(--hero) linear-gradient(170deg, var(--hero) 35%, color-mix(in srgb, var(--hero) 82%, #000)); box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .35), 0 4px 8px rgba(120, 40, 0, .14), 0 16px 32px rgba(120, 40, 0, .24); }
-.home-stats, .profile-details, .week-goal { background: var(--card); border-radius: 22px; box-shadow: var(--raise); }
+.home-stats, .profile-details, .week-goal, .progress-card, .week-card, .bests > div, .badges > li { background: var(--card); border-radius: 22px; box-shadow: var(--raise); }
 .home-stats { padding: 14px 0; }
 .home-stats > :first-child { padding-left: 16px; }
 .profile-details { padding: 2px 16px; }

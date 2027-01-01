@@ -1,3 +1,5 @@
+using FitTerritory.Application.Dtos.Progress;
+
 namespace FitTerritory.Application.Dtos.Auth;
 
 public record ProfileResponse(
@@ -8,4 +10,6 @@ public record ProfileResponse(
     int TotalPoints,
     int StreakCount,
     DateOnly? LastActivityDate,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    StreakInfo Streak,
+    LevelInfo Level);

@@ -141,6 +141,7 @@ src/FitTerritory.Application/Common
     ActivitySettings.cs, TerritorySettings.cs   every tunable rule, with comments
     VehicleTrimmer.cs                       removes vehicle travel from a route
     LocalDay.cs                             streak rules in the user's local day
+    Levels.cs                               points needed for each level
     AppException.cs                         errors that are safe to show to users
 src/FitTerritory.Infrastructure/Data        AppDbContext and Migrations
 src/FitTerritory.Api                        Program.cs, Controllers, Middleware, Extensions/RateLimits.cs
@@ -189,7 +190,7 @@ Suggested reading order: `ActivityService.CompleteAsync`, `TerritoryService.Proc
    - take the walked part of other rival bases, and keep every leftover piece with its owner;
    - merge the claim with your own touching bases;
    - write history and alerts.
-9. Add points, update the streak, store the receipt, commit, then send pushes.
+9. Add points, update the streak and this week's group score, store the receipt, commit, then send pushes.
 
 **Why the global lock?** Two people can claim the same empty ground at once, when no row
 exists yet to lock. Completing one activity at a time is correct and simple, but limits
@@ -219,6 +220,15 @@ The values live in `appsettings.json` under `Activity` and `Territory`.
 | Oldest recording accepted | 30 days |
 
 A streak grows by one for each consecutive **local** calendar day with a completed activity.
+One missed day in any seven is a rest day and does not end it; two missed days in a row always do.
+
+Level `n` starts at `100 * n * (n - 1)` points: 0, 200, 600, 1,200, 2,000 and so on.
+
+Badges, personal bests and weekly totals are worked out from saved activities each time they are
+asked for, using the completion receipt for bases and captures. Losing a base never removes a badge.
+
+The first activity of a week (Monday to Sunday in the player's local days) puts them in the lowest
+numbered weekly group with fewer than 30 players. The group counts points earned that week.
 The browser sends its UTC offset for this. A missed day resets it.
 
 ## 7. Data model
@@ -226,6 +236,7 @@ The browser sends its UTC offset for this. A missed day resets it.
 | Table | Purpose | Notes |
 | --- | --- | --- |
 | `Users` | Account, points, streak, city | Email is unique; usernames are not |
+| `WeeklyScores` | Points per player and week, with the group number | Written only inside the completion transaction |
 | `Activities` | One walk or run | `RouteLine` is the accepted path; `CompletionReceiptJson` is the receipt |
 | `ActivityPoints` | Cleaned GPS points sent by the app | Never cleaned up, so this grows fastest |
 | `ActivityRawTracks` | Original phone readings, one row per activity | Only for improving old routes later; exact location data, so never expose it |
@@ -261,6 +272,8 @@ Errors look like `{ "error": "message" }`.
 | --- | --- |
 | `POST /api/auth/register`, `POST /api/auth/login` | Returns a JWT |
 | `GET /api/auth/me?utcOffsetMinutes=` | Profile, points and current streak |
+| `GET /api/progress?utcOffsetMinutes=` | Level, streak, bests, badges, this week and last week |
+| `GET /api/progress/weekly-group?utcOffsetMinutes=` | This week's group and last week's place |
 | `PUT /api/auth/profile` | Change display name or city |
 | `PUT /api/auth/device-token` | Save a push token (not used by the web app yet) |
 | `GET /api/activities/rules` | Limits the recorder shows to the user |
@@ -286,6 +299,7 @@ Errors look like `{ "error": "message" }`.
 | `/` | Today, territory preview, recent activity |
 | `/map` | Your bases (green) and rivals' (violet) |
 | `/leaderboard` | Third tab under Bases, also behind the trophy at the top; tapping a player opens their bases on the map |
+| `/progress` | Level, streak, week with sharing, bests and badges; opened from Home and Profile |
 | `/map?player={userId}` | One player's bases, opened from the leaderboard |
 | `/record` | Record, recover, save |
 | `/bases` | Your bases with history, and past activities |
@@ -293,6 +307,7 @@ Errors look like `{ "error": "message" }`.
 
 - There is no state library: pages load their own data through `api.js`.
 - The token is in `localStorage`. A 401 signs the user out but keeps unfinished recordings.
+- Badges already announced are kept in `localStorage` (`ft-badges-<userId>`), so a new phone does not repeat old ones.
 - Colours are CSS variables in `styles.css`; dark mode overrides them. Use the variables: orange for actions and the route, green for your bases, violet for rivals, red only for errors.
 - Below 1000 px the menu is a glass bar floating over the page. `--nav-space` in `styles.css` is the room it needs; anything fixed to the bottom must sit above it. Wider screens use a side menu.
 - `/map` and `/record` are full-screen maps with floating panels (`map-screens.css`). `useMapSheet.js` tells the map which part a panel covers.
@@ -363,7 +378,8 @@ $env:FITTERRITORY_TEST_DB = "Host=localhost;Database=fitterritory_test;Username=
 dotnet test
 ```
 
-`RuleTests.cs` covers vehicle trimming, streaks, key checks and geometry. `ApiTests.cs` runs
+`RuleTests.cs` covers vehicle trimming, streaks, key checks and geometry. `ProgressTests.cs` covers
+rest days, levels, badges, weeks and groups. `ApiTests.cs` runs
 the real API against PostGIS: claims, captures, splits, holes, duplicates, parallel
 requests, leaderboards and limits. Add a test with every rule change.
 

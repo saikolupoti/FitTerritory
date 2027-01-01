@@ -13,6 +13,7 @@ public interface IAppDbContext
     DbSet<Territory> Territories { get; }
     DbSet<Capture> Captures { get; }
     DbSet<Notification> Notifications { get; }
+    DbSet<WeeklyScore> WeeklyScores { get; }
 
     Task<IDbContextTransaction> BeginTransactionAsync();
     Task LockActivityAsync(Guid activityId);
