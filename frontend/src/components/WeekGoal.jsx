@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { GOALS, readGoal, weekDays } from '../week';
+import { GOAL_MAX, GOAL_MIN, readGoal, weekDays } from '../week';
 import Modal from './Modal';
 import { SkeletonBlock } from './Skeleton';
+import Wheel from './Wheel';
 
 const km = (value) => value.toLocaleString(undefined, { maximumFractionDigits: 1 });
 
@@ -28,6 +29,7 @@ export default function WeekGoal({ userId, refresh }) {
   const [failed, setFailed] = useState(false);
   const [goal, setGoal] = useState(() => readGoal(userId));
   const [choosing, setChoosing] = useState(false);
+  const [picked, setPicked] = useState(goal);
 
   useEffect(() => {
     let active = true;
@@ -60,13 +62,11 @@ export default function WeekGoal({ userId, refresh }) {
         <strong>{km(done)} of {goal} km</strong>
         <span>{part === 1 ? 'Weekly goal reached. Well done!' : `${km(Math.max(0.1, goal - done))} km to go this week`}</span>
       </div>
-      <button className="ghost" onClick={() => setChoosing(true)} aria-label="Change weekly goal">Change</button>
+      <button className="ghost" onClick={() => { setPicked(goal); setChoosing(true); }} aria-label="Change weekly goal">Change</button>
       {choosing && <Modal title="Weekly goal" onClose={() => setChoosing(false)}>
         <p className="muted">How far do you want to go each week?</p>
-        <div className="goal-choices">
-          {GOALS.map((value) => <button key={value} className={value === goal ? 'grow' : 'secondary'} aria-pressed={value === goal}
-            onClick={() => choose(value)}>{value} km</button>)}
-        </div>
+        <Wheel min={GOAL_MIN} max={GOAL_MAX} value={picked} unit="km" label="Kilometres a week" onChange={setPicked} />
+        <button onClick={() => choose(picked)}>Set {picked} km a week</button>
       </Modal>}
     </section>
   );

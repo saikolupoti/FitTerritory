@@ -16,6 +16,7 @@ import {
   addTerritoryLayers, addRouteLayers, setRouteData, clearRoute, attachTerritoryPopup, setMe, frameMe, celebrateBase,
 } from '../mapConfig';
 import { loopHint } from '../loopHint';
+import { LocateControl } from '../locateControl';
 import { lastPlace, locationProblem, roughNote, watchMe } from '../location';
 import '../map-screens.css';
 
@@ -96,6 +97,7 @@ export default function Record() {
   modeRef.current = mode;
   const sheetRef = useRef(null);
   const stopPreviewRef = useRef(() => {});
+  const stopLocateRef = useRef(() => {});
   const [locationNote, setLocationNote] = useState('');
   useMapSheet(mapRef, sheetRef, sheetRef, [step, recoveryReady, recovery]);
 
@@ -232,10 +234,19 @@ export default function Record() {
     mapRef.current = map;
     restartable(map, effective);
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
-    map.addControl(new maplibregl.GeolocateControl({
-      positionOptions: { enableHighAccuracy: true }, trackUserLocation: false,
-      showUserLocation: false,
-    }), 'top-right');
+    const locate = new LocateControl({
+      zoom: 16,
+      // While recording, the route already knows where the person is.
+      instead: () => { if (modeRef.current !== 'live') return false; follow(true); return true; },
+      onFix: (fix) => {
+        me = fix;
+        if (modeRef.current === 'idle' && mapSource(map, 'territories')) setMe(map, fix);
+        setLocationNote(roughNote(fix));
+      },
+      onProblem: (error) => setLocationNote(locationProblem(error)),
+    });
+    map.addControl(locate, 'top-right');
+    stopLocateRef.current = locate.stop;
     map.on('error', () => {
       if (!removed) setMapErr('Some map tiles could not load. GPS recording is independent of the basemap.');
     });
@@ -304,6 +315,7 @@ export default function Record() {
   useEffect(() => {
     if (mode === 'idle') return;
     stopPreviewRef.current();
+    stopLocateRef.current();
     setLocationNote('');
     const map = mapRef.current;
     setMe(map, null);

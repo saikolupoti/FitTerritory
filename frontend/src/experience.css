@@ -82,7 +82,14 @@ button.password-toggle:hover { background: var(--glass-btn); }
 .week-goal strong { display: block; font-size: 18px; font-weight: 800; letter-spacing: -.02em; }
 .week-goal .grow span { font-size: 13px; color: var(--muted); }
 .week-goal .ghost { flex: none; font-size: 13px; color: var(--primary); }
-.goal-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-top: 14px; }
+.wheel { position: relative; height: 220px; margin-top: 14px; }
+.wheel::before { content: ''; position: absolute; inset: 88px 0; border-radius: 14px; background: var(--card-2); }
+.wheel-list { position: relative; height: 100%; padding-block: 88px; border-radius: 14px; overflow-y: scroll; overscroll-behavior: contain; scroll-snap-type: y mandatory; scrollbar-width: none; user-select: none; }
+.wheel-list::-webkit-scrollbar { display: none; }
+.wheel-list span { display: grid; place-items: center; height: 44px; scroll-snap-align: center; font-size: 22px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.wheel-list span.on { font-size: 28px; font-weight: 800; }
+.wheel > b { position: absolute; top: 88px; left: calc(50% + 40px); line-height: 44px; font-size: 18px; color: var(--muted); pointer-events: none; }
+.wheel + button { width: 100%; margin-top: 16px; }
 
 /* ---------- Loop hint while walking ---------- */
 .track-loop { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }

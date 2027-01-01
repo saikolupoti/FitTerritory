@@ -313,7 +313,8 @@ Errors look like `{ "error": "message" }`.
 - `/map` and `/record` are full-screen maps with floating panels (`map-screens.css`). `useMapSheet.js` tells the map which part a panel covers.
 - After a save, `ActivityResult.jsx` celebrates a new base and `Record.jsx` fills it in on the map. `ShareCard.jsx` and `shareImage.js` make a picture to share. Pictures leave the app, so they show only the parts of a route inside bases, never the start or finish, a map or a place name. Keep it that way.
 - `loopHint.js` guides people back to their start. Its distance follows `LoopClosureMeters` in `GeoService.cs`; change both together.
-- The weekly goal (`WeekGoal.jsx`) and "guide seen" are kept on the device only, not on the server.
+- The weekly goal (`WeekGoal.jsx`, 1 to 100 km, picked with `Wheel.jsx`) and "guide seen" are kept on the device only, not on the server.
+- The maps' locate button is `locateControl.js`, not MapLibre's own: that one waits for a new GPS reading even when the position is known.
 - `glass.css` holds the glass look for buttons, menus and floating panels, and the shadows that raise blocks off the page. It loads last, from `main.jsx`. Text and lists stay on solid backgrounds.
 - Maps look for the person at once (`location.js`), without waiting for map tiles. Phones can restart a page's graphics, so read map sources through `mapSource` and redraw on every `style.load`.
 - Only one tab per account can record, enforced with the Web Locks API.

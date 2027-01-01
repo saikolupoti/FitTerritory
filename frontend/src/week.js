@@ -8,11 +8,11 @@ export function weekDays(now = new Date()) {
   });
 }
 
-export const GOALS = [5, 10, 15, 20, 30]; // km a week
+export const GOAL_MIN = 1, GOAL_MAX = 100; // km a week
 
 export function readGoal(userId) {
   try {
     const value = Number(localStorage.getItem(`ft-goal-${userId}`));
-    return GOALS.includes(value) ? value : 10;
+    return Number.isInteger(value) && value >= GOAL_MIN && value <= GOAL_MAX ? value : 10;
   } catch { return 10; }
 }

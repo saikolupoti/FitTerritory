@@ -7,6 +7,7 @@ import { useTheme } from '../theme.jsx';
 import Icon from '../components/Icon.jsx';
 import useMapSheet from '../components/useMapSheet.js';
 import { basemapStyle, mapSource, restartable, applyBasemap, DEFAULT_CENTER, territoriesToGeoJSON, addTerritoryLayers, attachTerritoryPopup, playerFrame, setMe, frameMe } from '../mapConfig';
+import { LocateControl } from '../locateControl';
 import { lastPlace, locationProblem, roughNote, watchMe } from '../location';
 import '../map-screens.css';
 
@@ -51,20 +52,15 @@ export default function MapView() {
     let drawnBefore = false;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
 
-    // This button moves the map; the dot itself is drawn by setMe.
-    const geolocate = new maplibregl.GeolocateControl({
-      positionOptions: { enableHighAccuracy: true },
-      trackUserLocation: true,
-      showUserLocation: false,
-    });
-    map.addControl(geolocate, 'top-right');
-    geolocate.on('error', (error) => { if (!meRef.current) setLocationNote(locationProblem(error)); });
-    geolocate.on('geolocate', ({ coords }) => {
-      const fix = { lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy };
-      meRef.current = fix;
-      setMe(map, fix);
-      setLocationNote(roughNote(fix));
-    });
+    map.addControl(new LocateControl({
+      follow: true,
+      onFix: (fix) => {
+        meRef.current = fix;
+        if (mapSource(map, 'territories')) setMe(map, fix);
+        setLocationNote(roughNote(fix));
+      },
+      onProblem: (error) => setLocationNote(locationProblem(error)),
+    }), 'top-right');
     map.on('dragstart', (event) => { if (event.originalEvent) movedRef.current = true; });
     map.on('error', (event) => {
       console.warn('Map rendering failed.', event.error);
