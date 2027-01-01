@@ -1,5 +1,6 @@
 import maplibregl from 'maplibre-gl';
-import { MINE_COLOR, RIVAL_COLOR, ROUTE_COLOR, mapSource } from './mapConfig.js';
+import { rimOf, shineOf } from './land.js';
+import { MINE_COLOR, RIVAL_COLOR, mapSource, territoriesToGeoJSON } from './mapConfig.js';
 
 const shape = (polygons) => ({ type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: polygons } });
 const path = (points) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: points } });
@@ -8,7 +9,7 @@ const above = (map) => ['route-casing', 'me-area'].find((id) => map.getLayer(id)
 
 export function removeLand(map, id) {
   if (!map?.style) return;
-  for (const layer of [`${id}-glow`, `${id}-edge`, id]) if (map.getLayer(layer)) map.removeLayer(layer);
+  for (const layer of [`${id}-glow`, `${id}-edge`, `${id}-rim`, `${id}-shine`, id]) if (map.getLayer(layer)) map.removeLayer(layer);
   if (map.getSource(id)) map.removeSource(id);
 }
 
@@ -25,29 +26,89 @@ export function flatLand(map, id, polygons, color, { fill = 0.34, line = 3, glow
     paint: { 'line-color': color, 'line-width': line, ...(dash && { 'line-dasharray': dash }) } }, before);
 }
 
-// Land standing up from a tilted map. `flat` is for phones that cannot draw this smoothly.
-export function raisedLand(map, id, polygons, color, { height = 55, opacity = 0.8, flat = false } = {}) {
-  if (!map?.style) return;
-  const source = map.getSource(id);
-  if (source) { source.setData(shape(polygons)); return; }
-  if (flat) { flatLand(map, id, polygons, color, { fill: 0.62, line: 4, glow: 26 }); return; }
-  map.addSource(id, { type: 'geojson', data: shape(polygons) });
-  const before = above(map);
-  map.addLayer({ id: `${id}-glow`, type: 'line', source: id,
-    paint: { 'line-color': color, 'line-width': 30, 'line-blur': 26, 'line-opacity': 0.6 } }, before);
-  map.addLayer({ id, type: 'fill-extrusion', source: id,
-    paint: { 'fill-extrusion-color': color, 'fill-extrusion-height': height, 'fill-extrusion-opacity': opacity } }, before);
+// Maps with land are tilted, so the land can be seen standing up.
+export const TILT = 45;
+
+const LOOK = {
+  true: { color: MINE_COLOR, rim: '#a7f3c5' },
+  false: { color: RIVAL_COLOR, rim: '#ddd2ff' },
+};
+const RIM_PIXELS = 2.5;
+const metresPerPixel = (zoom) => 74_700 / 2 ** zoom;
+// A height that looks the same at every zoom: metres for a number of pixels.
+const pixels = (count) => ['interpolate', ['exponential', 0.5], ['zoom'],
+  6, count * metresPerPixel(6), 20, count * metresPerPixel(20)];
+
+// Each item is { rings, mine, properties }.
+function glassShapes(items, zoom) {
+  const piece = (part, mine, coordinates, properties) => ({ type: 'Feature',
+    properties: { ...properties, part, mine }, geometry: { type: 'MultiPolygon', coordinates } });
+  const size = metresPerPixel(zoom);
+  return { type: 'FeatureCollection', features: items.flatMap(({ rings, mine, properties }) => {
+    const rim = rings.flatMap((ring) => rimOf(ring, RIM_PIXELS * size)).map((quad) => [quad]);
+    return [piece('block', mine, [rings], properties), ...(rim.length ? [piece('rim', mine, rim)] : []),
+      ...shineOf(rings).map((band) => piece('shine', mine, [band]))];
+  }) };
 }
 
-export function guideLine(map, id, points, color = ROUTE_COLOR) {
+const drawn = new WeakMap(); // map -> id -> what is shown there, to fit the rim to a new zoom
+const follow = (map) => {
+  if (drawn.has(map)) return;
+  drawn.set(map, new Map());
+  map.on('zoomend', () => {
+    const zoom = map.getZoom();
+    for (const [id, entry] of drawn.get(map)) {
+      if (Math.abs(entry.zoom - zoom) < 0.4 || !mapSource(map, id)) continue;
+      entry.zoom = zoom;
+      map.getSource(id).setData(glassShapes(entry.items, zoom));
+    }
+  });
+};
+
+// Land standing up like a plateau of coloured glass: green for the person's own, violet for rivals.
+// `flat` is for phones that cannot draw this smoothly.
+export function glassLand(map, id, items, { height = 1, opacity = 0.66, flat = false } = {}) {
+  if (!map?.style) return;
+  if (flat) {
+    flatLand(map, id, items.map((item) => item.rings), LOOK[Boolean(items[0]?.mine)].color, { fill: 0.62, line: 4, glow: 26 });
+    return;
+  }
+  follow(map);
+  const zoom = map.getZoom();
+  drawn.get(map).set(id, { items, zoom });
+  const source = map.getSource(id);
+  if (source && map.getLayer(`${id}-rim`)) { source.setData(glassShapes(items, zoom)); return; }
+  removeLand(map, id);
+  map.addSource(id, { type: 'geojson', tolerance: 0, data: glassShapes(items, zoom) });
+  const before = above(map), top = 18 * height;
+  const look = (key) => ['case', ['get', 'mine'], LOOK.true[key], LOOK.false[key]];
+  const layer = (name, part, paint) => map.addLayer({ id: name, type: 'fill-extrusion', source: id, filter: ['==', ['get', 'part'], part], paint }, before);
+  const smooth = { 'fill-extrusion-opacity-transition': { duration: 1200 } };
+  layer(id, 'block', { ...smooth, 'fill-extrusion-color': look('color'), 'fill-extrusion-height': pixels(top), 'fill-extrusion-opacity': opacity });
+  layer(`${id}-shine`, 'shine', { ...smooth, 'fill-extrusion-color': '#fff', 'fill-extrusion-base': pixels(top), 'fill-extrusion-height': pixels(top + 0.2), 'fill-extrusion-opacity': 0.17 });
+  layer(`${id}-rim`, 'rim', { ...smooth, 'fill-extrusion-color': look('rim'), 'fill-extrusion-base': pixels(top), 'fill-extrusion-height': pixels(top + 0.8), 'fill-extrusion-opacity': 0.85 });
+}
+
+const ringsOf = (base) => [base.boundary, ...(base.holes || [])];
+export const glassItems = (bases, userId) => bases.filter((base) => base.boundary?.length >= 4).map((base) => ({
+  rings: ringsOf(base), mine: base.ownerUserId === userId,
+  properties: { id: base.id, name: base.name, owner: base.ownerUsername || 'Unknown' },
+}));
+
+// All bases on a map, on the ground for their outline and standing up as glass.
+export function showBases(map, bases, userId) {
+  if (!mapSource(map, 'territories')) return;
+  map.getSource('territories').setData(territoriesToGeoJSON(bases, userId));
+  glassLand(map, 'land', glassItems(bases, userId));
+}
+
+export function guideLine(map, id, points, color) {
   if (!map?.style) return;
   if (!points) { removeLand(map, id); return; }
   const source = map.getSource(id);
   if (source) { source.setData(path(points)); return; }
   map.addSource(id, { type: 'geojson', data: path(points) });
-  const before = above(map), layout = { 'line-cap': 'round' };
-  map.addLayer({ id: `${id}-edge`, type: 'line', source: id, layout, paint: { 'line-color': '#fff', 'line-width': 8, 'line-opacity': 0.85 } }, before);
-  map.addLayer({ id, type: 'line', source: id, layout, paint: { 'line-color': color, 'line-width': 4, 'line-dasharray': [0.2, 2] } }, before);
+  map.addLayer({ id, type: 'line', source: id, layout: { 'line-cap': 'round' }, paint: { 'line-color': color, 'line-width': 4, 'line-dasharray': [0.2, 2] } }, above(map));
 }
 
 // A glass label with a round initial, like the faces in the app. Names come from players, so only as text.
@@ -65,8 +126,9 @@ export function setLoopLand(map, land, back, closed) {
   if (!mapSource(map, 'route')) return;
   const source = map.getSource('loop-land');
   if (!land) removeLand(map, 'loop-land');
-  else if (source && Boolean(map.getLayer('loop-land-glow')) === closed) source.setData(shape([land.rings])); // same look, new shape
-  else flatLand(map, 'loop-land', [land.rings], MINE_COLOR, closed ? { fill: 0.5, line: 5, glow: 30 } : { fill: 0.2, line: 2.5, dash: [2, 1.6] });
+  else if (closed) glassLand(map, 'loop-land', [{ rings: land.rings, mine: true }], { height: 1.25, opacity: 0.72 });
+  else if (source && map.getLayer('loop-land-edge')) source.setData(shape([land.rings])); // same look, new shape
+  else flatLand(map, 'loop-land', [land.rings], MINE_COLOR, { fill: 0.2, line: 2.5, dash: [2, 1.6] });
   guideLine(map, 'loop-back', land && !closed ? back : null, MINE_COLOR);
 }
 

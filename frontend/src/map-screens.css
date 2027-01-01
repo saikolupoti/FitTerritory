@@ -98,3 +98,6 @@
 .map-page.winning :is(.map-head, .map-alerts, .map-sheet, .maplibregl-ctrl-top-right) { visibility: hidden; }
 .map-page.winning .maplibregl-ctrl-bottom-right { bottom: 0; right: 0; }
 .app:has(.map-page.winning) .bottomnav { display: none; }
+
+/* The loop is closed: green glass over the map until it is claimed */
+.map-page.claimable > .map-fill::after { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(rgba(22, 130, 60, .5), transparent 40%); }

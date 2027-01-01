@@ -210,7 +210,7 @@ export default function Home() {
   return (
     <main className="home2">
       <h1 className="sr-only">Home</h1>
-      <section className="home2-map" aria-label="Land near you">
+      <section className={`home2-map ${target ? 'rival' : 'open'}`} aria-label="Land near you">
         <LoadGuard className="home-map-problem"><HomeMap bases={bases} mine={own} userId={user?.userId} here={here} target={target} example={known && noLand && !target} waiting={landMap} /></LoadGuard>
         {own.length > 0 && <Link to="/bases" className="map-chip"><strong>{landSize(own.reduce((sum, base) => sum + (base.areaSqM || 0), 0))}</strong>
           <span>is yours, {own.length.toLocaleString()} {own.length === 1 ? 'base' : 'bases'}</span></Link>}

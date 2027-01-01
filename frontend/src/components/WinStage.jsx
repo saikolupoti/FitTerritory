@@ -3,8 +3,8 @@ import maplibregl from 'maplibre-gl';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
 import { formatDuration, formatPace, winStory } from '../activityPresentation';
-import { labelSpot, sweep, takenLand } from '../land';
-import { MINE_COLOR, RIVAL_COLOR, landTag, raisedLand, removeLand } from '../landMap';
+import { cut, labelSpot, sweep, sweepEdge, takenLand } from '../land';
+import { TILT, glassItems, glassLand, landTag, removeLand, showBases } from '../landMap';
 import { setRouteData } from '../mapConfig';
 import CountUp, { lessMotion } from './CountUp';
 import Icon from './Icon';
@@ -13,7 +13,6 @@ import NewlyEarned from './NewlyEarned';
 import WeekDuel from './WeekDuel';
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
-const ringsOf = (base) => [base.boundary, ...(base.holes || [])];
 
 // Calls step(0 to 1) until the time is up. Returns the frames drawn each second.
 function animate(ms, stopped, step) {
@@ -48,7 +47,8 @@ export default function WinStage({ result, coords, stage, onClose, onShare }) {
 
   useEffect(() => {
     if (!map?.style) return;
-    let ended = false, skipped = lessMotion(), flat = false, base = null, tag = null, points = coords;
+    let ended = false, skipped = lessMotion(), flat = false, base = null, tag = null, points = coords, now = null;
+    const wonItems = () => glassItems([{ ...base, ownerUserId: user?.userId }], user?.userId);
     const stopped = () => ended || skipped || !map.style;
     const view = { pitch: 48, bearing: story.rival ? -14 : 12 };
 
@@ -73,8 +73,10 @@ export default function WinStage({ result, coords, stage, onClose, onShare }) {
       removeLand(map, 'old-land');
       tag?.remove();
       showLand(latest);
+      now = latest;
+      if (latest && base) showBases(map, latest.filter((land) => land.id !== base.id), user?.userId); // shown higher, below
       if (base) {
-        raisedLand(map, 'new-land', [ringsOf(base)], MINE_COLOR, { flat });
+        glassLand(map, 'new-land', wonItems(), { height: 1.35, opacity: 0.78, flat });
         tag = landTag(map, labelSpot(base.boundary), { mark: (user?.username || 'Y')[0].toUpperCase(), text: 'Yours', mine: true });
         points = [...coords, ...base.boundary];
       }
@@ -104,7 +106,8 @@ export default function WinStage({ result, coords, stage, onClose, onShare }) {
           points = [...coords, ...old.flatMap((land) => land.boundary)];
           frame(map.getContainer().clientHeight * 0.25, 0);
           setTaken(old.reduce((sum, land) => sum + land.areaSqM, 0));
-          raisedLand(map, 'old-land', old.map(ringsOf), RIVAL_COLOR, { height: 42, opacity: 0.72 });
+          showBases(map, before.filter((land) => !old.includes(land)), user?.userId);
+          glassLand(map, 'old-land', glassItems(old), { height: 1.2, opacity: 0.78 });
           tag = landTag(map, labelSpot(old[0].boundary), { mark: story.rival[0].toUpperCase(), text: story.rival });
         }
         flat = await animate(1500, stopped, () => {}) < 8;
@@ -117,13 +120,17 @@ export default function WinStage({ result, coords, stage, onClose, onShare }) {
       if (!base) settle(await Promise.race([loading, wait(4000)]));
       if (!stopped() && base) {
         setRouteData(map, coords, { breaks });
-        if (flat && old.length) { removeLand(map, 'old-land'); raisedLand(map, 'old-land', old.map(ringsOf), RIVAL_COLOR, { flat }); }
+        if (flat && old.length) { removeLand(map, 'old-land'); glassLand(map, 'old-land', glassItems(old), { flat }); }
         tag?.remove();
         setStep('fill');
-        const rings = ringsOf(base);
+        const { rings } = wonItems()[0], along = story.rival ? 0 : 1;
+        const all = result.territory.overlapPercentage >= 99;
         await animate(1500, stopped, (part) => {
-          const shown = sweep(rings, Math.max(0.02, 1 - (1 - part) ** 2), story.rival ? 0 : 1);
-          if (shown.length) raisedLand(map, 'new-land', [shown], MINE_COLOR, { height: story.rival ? 75 : 55, flat });
+          const done = Math.max(0.02, 1 - (1 - part) ** 2), shown = sweep(rings, done, along);
+          if (shown.length) glassLand(map, 'new-land', [{ rings: shown, mine: true }], { height: 1.35, opacity: 0.78, flat });
+          if (!all || flat || !old.length) return; // what is left of the rival's land, next to the green
+          const left = glassItems(old).map((item) => ({ ...item, rings: cut(item.rings, -sweepEdge(rings[0], done, along), along ? [0, -1] : [-1, 0]) }));
+          glassLand(map, 'old-land', left.filter((item) => item.rings.length));
         });
       }
       removeLand(map, 'new-land');
@@ -143,8 +150,9 @@ export default function WinStage({ result, coords, stage, onClose, onShare }) {
       tag?.remove();
       if (!map.style) return;
       removeLand(map, 'old-land'); removeLand(map, 'new-land');
+      if (now) showBases(map, now, user?.userId); else showLand();
       setRouteData(map, coords, { breaks });
-      map.jumpTo({ pitch: 0, bearing: 0 });
+      map.jumpTo({ pitch: TILT, bearing: 0 });
     };
     // One win is played once.
     // eslint-disable-next-line react-hooks/exhaustive-deps

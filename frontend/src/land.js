@@ -66,19 +66,56 @@ export function labelSpot(boundary) {
   return best ? local.from(best) : boundary[0];
 }
 
-// The part of an area up to `part` (0 to 1) of the way across, for the colour sweeping over it.
-export function sweep(rings, part, along = 1) {
-  const all = rings[0].map((p) => p[along]);
-  const edge = Math.min(...all) + (Math.max(...all) - Math.min(...all)) * part;
+// The part of an area on one side of a straight line: where x * way[0] + y * way[1] <= edge.
+export function cut(rings, edge, way) {
+  const side = (p) => p[0] * way[0] + p[1] * way[1] - edge;
   return rings.map((ring) => {
     const out = [];
     for (let i = 0; i < ring.length - 1; i++) {
-      const a = ring[i], b = ring[i + 1], x = a[along] - edge, y = b[along] - edge;
+      const a = ring[i], b = ring[i + 1], x = side(a), y = side(b);
       if (x <= 0) out.push(a);
       if ((x <= 0) !== (y <= 0)) out.push([a[0] + (b[0] - a[0]) * x / (x - y), a[1] + (b[1] - a[1]) * x / (x - y)]);
     }
     return out.length >= 3 ? [...out, out[0]] : null;
   }).filter(Boolean);
+}
+
+// Where the edge of the colour sweeping over an area is when `part` (0 to 1) of the way across.
+export function sweepEdge(ring, part, along) {
+  const all = ring.map((p) => p[along]);
+  return Math.min(...all) + (Math.max(...all) - Math.min(...all)) * part;
+}
+export const sweep = (rings, part, along = 1) => cut(rings, sweepEdge(rings[0], part, along), along ? [0, 1] : [1, 0]);
+
+// A thin band along the edge of an area, as one small quad for each straight piece. Corners
+// closer together than `width` are joined, because the difference cannot be seen.
+export function rimOf(ring, width) {
+  const local = metresAround(ring[0]);
+  const all = ring.map(local.to);
+  const points = [all[0]];
+  for (let i = 1; i < all.length; i++) {
+    const last = points[points.length - 1];
+    if (i === all.length - 1 || Math.hypot(all[i][0] - last[0], all[i][1] - last[1]) >= width) points.push(all[i]);
+  }
+  return points.slice(1).flatMap((b, i) => {
+    const a = points[i], long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (!long) return [];
+    const x = (b[0] - a[0]) / long * width / 2, y = (b[1] - a[1]) / long * width / 2;
+    const quad = [[a[0] - x - y, a[1] - y + x], [a[0] - x + y, a[1] - y - x], [b[0] + x + y, b[1] + y - x], [b[0] + x - y, b[1] + y + x]];
+    return [[...quad, quad[0]].map(local.from)];
+  });
+}
+
+// Two slanted streaks across an area, like light on glass.
+export function shineOf(rings) {
+  const local = metresAround(rings[0][0]);
+  const own = rings.map((ring) => ring.map(local.to)), way = [0.8, 0.6];
+  const all = own[0].map((p) => p[0] * way[0] + p[1] * way[1]);
+  const low = Math.min(...all), long = Math.max(...all) - low;
+  return [[0.3, 0.46], [0.52, 0.57]].map(([from, to]) => {
+    const upTo = cut(own, low + long * to, way);
+    return upTo.length ? cut(upTo, -(low + long * from), way.map((v) => -v)) : [];
+  }).filter((band) => band.length).map((band) => band.map((ring) => ring.map(local.from)));
 }
 
 // A rival's land that a walk just changed, as it was before.

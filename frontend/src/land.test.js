@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aboutSize, findTargets, inside, labelSpot, landSize, metresAround, metresText, nearestEdge, sweep, takenLand } from './land.js';
+import { aboutSize, cut, findTargets, inside, labelSpot, landSize, metresAround, metresText, nearestEdge, rimOf, shineOf, sweep, takenLand } from './land.js';
 import { landEstimate } from './landEstimate.js';
 
 const { from } = metresAround([78.38, 17.44]);
 const ring = (...corners) => [...corners, corners[0]].map(from);
 const box = (x, y, w, h = w) => ring([x, y], [x + w, y], [x + w, y + h], [x, y + h]);
 const base = (id, boundary, more) => ({ id, ownerUserId: 'r', ownerUsername: 'Ravi', areaSqM: 90000, capturedAt: '2026-01-01T00:00:00Z', boundary, ...more });
+const size = (rings) => { const m = metresAround([78.38, 17.44]); const r = rings[0].map(m.to); return Math.abs(r.slice(1).reduce((s, p, i) => s + r[i][0] * p[1] - p[0] * r[i][1], 0) / 2); };
 const near = (a, b, by) => assert.ok(Math.abs(a - b) <= by, `${a} is not near ${b}`);
 
 test('distance to land', () => {
@@ -29,7 +30,6 @@ test('a label sits inside a curved area', () => {
 });
 
 test('colour sweeps over an area', () => {
-  const size = (rings) => { const m = metresAround([78.38, 17.44]); const r = rings[0].map(m.to); return Math.abs(r.slice(1).reduce((s, p, i) => s + r[i][0] * p[1] - p[0] * r[i][1], 0) / 2); };
   near(size(sweep([box(0, 0, 200)], 0.5)), 20000, 50);
   near(size(sweep([box(0, 0, 200)], 1)), 40000, 50);
   near(size(sweep([box(0, 0, 200)], 0.25, 0)), 10000, 50);
@@ -62,4 +62,24 @@ test('sizes and distances read well', () => {
   assert.equal(metresText(3), '10 m');
   assert.equal(metresText(718), '720 m');
   assert.equal(metresText(1540), '1.5 km');
+});
+
+test('the two sides of a cut make the whole area', () => {
+  const ring = box(0, 0, 200), middle = (ring[0][0] + ring[2][0]) / 2;
+  const left = size(cut([ring], middle, [1, 0])), right = size(cut([ring], -middle, [-1, 0]));
+  near(left + right, 40000, 50);
+  near(left, 20000, 50);
+  assert.deepEqual(cut([ring], ring[0][0] - 1, [1, 0]), []);
+});
+
+test('glass has a rim along every edge and light across it', () => {
+  const ring = box(0, 0, 200);
+  const rim = rimOf(ring, 4);
+  assert.equal(rim.length, 4);
+  rim.forEach((quad) => near(size([quad]), 204 * 4, 5));
+  assert.deepEqual(rimOf([ring[0], ring[0], ring[0], ring[0]], 4), []);
+  const light = shineOf([ring]);
+  assert.equal(light.length, 2);
+  light.forEach((band) => assert.ok(size(band) > 0 && size(band) < 12000));
+  assert.ok(rimOf(ring, 5000).flat(2).every(Number.isFinite)); // seen from very far away
 });

@@ -223,15 +223,15 @@ export function addTerritoryLayers(map) {
   map.addSource('territories', { type: 'geojson', data: territoriesToGeoJSON([], null) });
   map.addLayer({
     id: 'terr-fill', type: 'fill', source: 'territories',
-    paint: { 'fill-color': ['case', ['get', 'mine'], MINE_COLOR, RIVAL_COLOR], 'fill-opacity': 0.32 },
+    paint: { 'fill-color': ['case', ['get', 'mine'], MINE_COLOR, RIVAL_COLOR], 'fill-opacity': 0.14 }, // the glass above it carries the colour
   });
   map.addLayer({
     id: 'terr-line', type: 'line', source: 'territories',
     layout: { 'line-join': 'round' },
     paint: {
       'line-color': ['case', ['get', 'mine'], MINE_COLOR, RIVAL_COLOR],
-      'line-width': 2.5,
-      'line-opacity': 0.9,
+      'line-width': 1.5,
+      'line-opacity': 0.6,
     },
   });
   // Owner name is shown on tap via attachTerritoryPopup (no glyphs needed).
@@ -240,8 +240,8 @@ export function addTerritoryLayers(map) {
 // Wire a click popup on territories: tap a base to see who owns it. Pass the
 // maplibregl.Popup constructor from the caller to avoid a second import.
 export function attachTerritoryPopup(map, PopupCtor) {
-  const popup = new PopupCtor({ closeButton: true, closeOnClick: true, offset: 10 });
-  map.on('click', 'terr-fill', (e) => {
+  const layers = ['land', 'terr-fill']; // standing up, and its outline on the ground
+  map.on('click', layers, (e) => {
     const f = e.features?.[0];
     if (!f) return;
     const p = f.properties || {};
@@ -257,13 +257,14 @@ export function attachTerritoryPopup(map, PopupCtor) {
     const detail = document.createElement('small');
     detail.textContent = mine ? 'This territory belongs to you.' : `This territory belongs to ${who}.`;
     content.append(title, owner, detail);
-    popup
+    // A new one each time: the tap that opens it also closes the one before.
+    new PopupCtor({ closeButton: true, closeOnClick: true, offset: 10 })
       .setLngLat(e.lngLat)
       .setDOMContent(content)
       .addTo(map);
   });
-  map.on('mouseenter', 'terr-fill', () => { map.getCanvas().style.cursor = 'pointer'; });
-  map.on('mouseleave', 'terr-fill', () => { map.getCanvas().style.cursor = ''; });
+  map.on('mouseenter', layers, () => { map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', layers, () => { map.getCanvas().style.cursor = ''; });
 }
 
 // Adds the route layers used while recording/drawing:

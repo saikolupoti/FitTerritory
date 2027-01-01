@@ -6,7 +6,8 @@ import { useAuth } from '../auth.jsx';
 import { useTheme } from '../theme.jsx';
 import Icon from '../components/Icon.jsx';
 import useMapSheet from '../components/useMapSheet.js';
-import { basemapStyle, mapSource, restartable, applyBasemap, DEFAULT_CENTER, territoriesToGeoJSON, addTerritoryLayers, attachTerritoryPopup, playerFrame, setMe, frameMe } from '../mapConfig';
+import { basemapStyle, mapSource, restartable, applyBasemap, DEFAULT_CENTER, addTerritoryLayers, attachTerritoryPopup, playerFrame, setMe, frameMe } from '../mapConfig';
+import { TILT, showBases } from '../landMap';
 import { LocateControl } from '../locateControl';
 import { lastPlace, locationProblem, roughNote, watchMe } from '../location';
 
@@ -43,7 +44,7 @@ export default function MapView() {
       container: containerRef.current,
       style: basemapStyle(initialTheme.current),
       center: initialPlace.current ? [initialPlace.current.lng, initialPlace.current.lat] : DEFAULT_CENTER,
-      zoom: 15,
+      zoom: 15, pitch: TILT,
       attributionControl: { compact: false },
     });
     mapRef.current = map;
@@ -107,7 +108,7 @@ export default function MapView() {
         if (!isCurrent()) return;
         // A malformed ID in the address does not reach the API, which then answers with the page itself.
         if (!Array.isArray(found?.bases)) throw new Error('This player was not found.');
-        mapSource(map, 'territories')?.setData(territoriesToGeoJSON(found.bases, user?.userId));
+        showBases(map, found.bases, user?.userId);
         setPlayer(found);
         setNearby(found.bases);
         const frame = playerFrame(found.bases);
@@ -140,7 +141,7 @@ export default function MapView() {
       (near || []).forEach((t) => byId.set(t.id, t));
       (mine || []).forEach((t) => byId.set(t.id, t));
       const all = [...byId.values()];
-      mapSource(map, 'territories')?.setData(territoriesToGeoJSON(all, user?.userId));
+      showBases(map, all, user?.userId);
       setNearby(near || []);
 
       if (keepView) return;
@@ -168,7 +169,7 @@ export default function MapView() {
   useEffect(() => {
     setPlayer(null);
     setNearby([]);
-    mapSource(mapRef.current, 'territories')?.setData(territoriesToGeoJSON([], null));
+    showBases(mapRef.current, [], null);
   }, [playerId]);
 
   const wantsMe = !playerId && !Number.isFinite(focusLat);

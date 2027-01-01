@@ -12,13 +12,13 @@ import Modal from '../components/Modal';
 import ActivityResult, { isWin } from '../components/ActivityResult';
 import { acquireRecordingLock, deleteRecording, readRecording, saveRecording } from '../recordingStorage';
 import {
-  basemapStyle, applyBasemap, mapSource, restartable, DEFAULT_CENTER, territoriesToGeoJSON,
+  basemapStyle, applyBasemap, mapSource, restartable, DEFAULT_CENTER,
   addTerritoryLayers, addRouteLayers, setRouteData, clearRoute, attachTerritoryPopup, setMe, frameMe,
 } from '../mapConfig';
 import { loopHint } from '../loopHint';
 import { aboutSize, metresText } from '../land';
 import { landEstimate } from '../landEstimate';
-import { landTag, setLoopLand } from '../landMap';
+import { TILT, landTag, setLoopLand, showBases } from '../landMap';
 import { LocateControl } from '../locateControl';
 import { lastPlace, locationProblem, roughNote, watchMe } from '../location';
 
@@ -257,7 +257,7 @@ export default function Record() {
     const place = lastPlace();
     const map = new maplibregl.Map({
       container: containerRef.current, style: basemapStyle(effective),
-      center: place ? [place.lng, place.lat] : DEFAULT_CENTER, zoom: 16,
+      center: place ? [place.lng, place.lat] : DEFAULT_CENTER, zoom: 16, pitch: TILT,
       attributionControl: { compact: false },
     });
     mapRef.current = map;
@@ -389,7 +389,7 @@ export default function Record() {
     loopShownRef.current = true;
     const bounds = new maplibregl.LngLatBounds();
     livePoints.forEach((point) => bounds.extend([point.lng, point.lat]));
-    const camera = map.cameraForBounds(bounds, { padding: { top: 24, bottom: 24, left: 24, right: 64 }, maxZoom: map.getZoom() });
+    const camera = map.cameraForBounds(bounds, { padding: { top: 24, bottom: 24, left: 24, right: 64 }, maxZoom: map.getZoom(), pitch: TILT });
     if (!camera || camera.zoom < 13) return; // too small to read, such as a long walk on a small phone
     wholeLoopRef.current = true;
     map.easeTo({ ...camera, duration: 700 });
@@ -405,7 +405,7 @@ export default function Record() {
     if (!list) { loadTerritories(); return; }
     mapRequestRef.current++; // an older answer must not replace this
     landRef.current = list;
-    mapSource(mapRef.current, 'territories')?.setData(territoriesToGeoJSON(list, user?.userId));
+    showBases(mapRef.current, list, user?.userId);
   }
 
   async function loadTerritories() {
@@ -417,7 +417,7 @@ export default function Record() {
       const list = await fetchLand(center);
       if (mapRef.current !== map || request !== mapRequestRef.current) return;
       landRef.current = list;
-      mapSource(map, 'territories')?.setData(territoriesToGeoJSON(list, user?.userId));
+      showBases(map, list, user?.userId);
       setMapErr('');
     } catch (error) {
       if (mapRef.current === map && request === mapRequestRef.current) setMapErr(`Territory map unavailable: ${error.message}`);
@@ -815,7 +815,7 @@ export default function Record() {
   const gpsWaiting = gps.state === 'error' || gps.state === 'weak' || gps.state === 'locking' || staleGps;
 
   return (
-    <div className={`map-page ${unsaved ? 'recording' : ''} ${winning ? 'winning' : ''}`}>
+    <div className={`map-page ${unsaved ? 'recording' : ''} ${winning ? 'winning' : ''} ${mode === 'live' && claimable ? 'claimable' : ''}`}>
       <div ref={containerRef} className="map-fill" role="region" aria-label="Map of your route" />
 
       <div className="map-head">
