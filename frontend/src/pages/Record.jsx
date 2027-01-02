@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import maplibregl from 'maplibre-gl';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
@@ -39,9 +39,9 @@ function pausedBetween(pauses, from, to) {
 }
 
 // Server rules drive the filter, so the phone and server judge a route the same way.
-function gpsOptions(rules, activityType) {
+function gpsOptions(rules) {
   return {
-    running: activityType === 1, maxAccuracy: rules?.maxAccuracyMeters, maxJumpSpeed: rules?.maxJumpSpeedMps,
+    maxAccuracy: rules?.maxAccuracyMeters, maxJumpSpeed: rules?.maxJumpSpeedMps,
     gapSeconds: rules?.routeGapSeconds, gapMeters: rules?.routeGapMeters,
   };
 }
@@ -66,11 +66,7 @@ function LoopMeter({ loop, land, meters, hiddenRadius }) {
 export default function Record() {
   const { user } = useAuth();
   const { effective } = useTheme();
-  const location = useLocation();
   const nav = useNavigate();
-  const preset = location.state?.activityType;
-  const [step, setStep] = useState(preset === 0 || preset === 1 ? 'track' : 'choose');
-  const [activityType, setActivityType] = useState(preset === 1 ? 1 : 0);
   const [mode, setMode] = useState('idle');
   const [drawPoints, setDrawPoints] = useState([]);
   const [livePoints, setLivePoints] = useState([]);
@@ -90,7 +86,7 @@ export default function Record() {
   const [skipped, setSkipped] = useState(0);
   const [gps, setGps] = useState({ state: 'idle', accuracy: null, lastFix: 0 });
   const [hidden, setHidden] = useState(document.hidden);
-  const [discardTarget, setDiscardTarget] = useState(null);
+  const [discarding, setDiscarding] = useState(false);
   const [recovery, setRecovery] = useState(null);
   const [recoveryReady, setRecoveryReady] = useState(false);
   const [recoveryVersion, setRecoveryVersion] = useState(0);
@@ -124,10 +120,10 @@ export default function Record() {
   const stopPreviewRef = useRef(() => {});
   const stopLocateRef = useRef(() => {});
   const [locationNote, setLocationNote] = useState('');
-  useMapSheet(mapRef, sheetRef, sheetRef, [step, recoveryReady, recovery]);
+  useMapSheet(mapRef, sheetRef, sheetRef, [recoveryReady, recovery]);
 
   const liveCoords = useMemo(() => livePoints.map((p) => [p.lng, p.lat]), [livePoints]);
-  const filterOptions = useMemo(() => gpsOptions(rules, activityType), [rules, activityType]);
+  const filterOptions = useMemo(() => gpsOptions(rules), [rules]);
   const liveBreaks = useMemo(() => findBreaks(livePoints, filterOptions), [livePoints, filterOptions]);
   const liveMeters = useMemo(() => routeMeters(livePoints, liveBreaks), [livePoints, liveBreaks]);
   const drawMeters = useMemo(() => drawPoints.length > 1
@@ -165,12 +161,14 @@ export default function Record() {
   const staleGps = mode === 'live' && !paused && (!gps.lastFix || clock - gps.lastFix > 15000);
 
   const vehicleWarn = useMemo(() => {
-    if (!rules || livePoints.length < 3) return false;
+    if (!rules || livePoints.length < 3) return '';
     const lastTime = Date.parse(livePoints[livePoints.length - 1].ts);
     let start = livePoints.length - 1;
     while (start > 0 && lastTime - Date.parse(livePoints[start - 1].ts) <= rules.speedWindowSeconds * 1000) start--;
     const seconds = (lastTime - Date.parse(livePoints[start].ts)) / 1000;
-    return seconds >= 5 && pathMeters(liveCoords.slice(start)) / seconds > rules.vehicleSpeedMps;
+    const speed = seconds >= 5 ? pathMeters(liveCoords.slice(start)) / seconds : 0;
+    return speed > rules.vehicleSpeedMps
+      ? `This looks like a ride. After a minute above ${Math.round(rules.vehicleSpeedMps * 3.6)} km/h that part isn't counted. Your walk still is.` : '';
   }, [liveCoords, livePoints, rules]);
 
   useEffect(() => {
@@ -262,7 +260,7 @@ export default function Record() {
   }, [mode]);
 
   useEffect(() => {
-    if (step !== 'track' || !recoveryReady || recovery) return;
+    if (!recoveryReady || recovery) return;
     let removed = false;
     let movedByHand = false;
     let me = null;
@@ -351,7 +349,7 @@ export default function Record() {
       map.remove();
       mapRef.current = null;
     };
-  }, [step, recoveryReady, recovery]);
+  }, [recoveryReady, recovery]);
 
   // The preview dot is only for before the start; recording draws its own position.
   useEffect(() => {
@@ -371,7 +369,7 @@ export default function Record() {
     if (mapSource(map, 'basemap')) update();
     else map.once('style.load', update);
     return () => { map.off('style.load', update); };
-  }, [effective, step]);
+  }, [effective]);
 
   useEffect(() => {
     const { coords, breaks } = routeRef.current;
@@ -490,7 +488,7 @@ export default function Record() {
       startRef.current = Date.now();
       draftRef.current = {
         version: 2, userId: user.userId, clientActivityId: crypto.randomUUID(),
-        activityType, source, startedAt: startRef.current, updatedAt: startRef.current,
+        activityType: 0, source, startedAt: startRef.current, updatedAt: startRef.current,
         elapsedSeconds: 0, livePoints: [], readings: [], pauses: [], drawPoints: [], pending: null,
       };
       savedCountRef.current = 0;
@@ -530,10 +528,9 @@ export default function Record() {
       draftRef.current = draft;
       pendingRef.current = draft.pending;
       startRef.current = draft.startedAt;
-      setActivityType(draft.activityType);
       setLivePoints(draft.livePoints); setDrawPoints(draft.drawPoints);
       setElapsed(draft.elapsedSeconds); setStoredAt(draft.updatedAt);
-      setRecovered(true); setRecovery(null); setStep('track');
+      setRecovered(true); setRecovery(null);
       setMode('review'); modeRef.current = 'review';
     } catch (error) {
       if (mountedRef.current) setErr(`Cannot recover recording: ${error.message}`);
@@ -563,12 +560,6 @@ export default function Record() {
     setRecovered(false); setStoredAt(0);
     modeRef.current = 'idle';
     clearRoute(mapRef.current);
-  }
-
-  function begin(type) {
-    reset();
-    setActivityType(type);
-    setStep('track');
   }
 
   async function startLive() {
@@ -684,7 +675,7 @@ export default function Record() {
     stopWatch();
     setErr(''); setBusy(true);
     if (!pendingRef.current) {
-      pendingRef.current = { points: payload(), activityType, source: draftRef.current.source, id: null, uploaded: false };
+      pendingRef.current = { points: payload(), activityType: draftRef.current.activityType, source: draftRef.current.source, id: null, uploaded: false };
     }
     setMode('review');
     setPaused(false);
@@ -694,7 +685,7 @@ export default function Record() {
       await persistDraft({ pending: { ...pending }, elapsedSeconds: elapsed });
       if (!mountedRef.current) return;
       if (!pending.id) {
-        const started = await api.startActivity(pending.activityType, draftRef.current.clientActivityId);
+        const started = await api.startActivity(draftRef.current.clientActivityId);
         if (!mountedRef.current) return;
         pending.id = started.activityId;
         await persistDraft({ pending: { ...pending } });
@@ -735,10 +726,11 @@ export default function Record() {
     }
   }
 
-  function requestExit(target) {
+  function goBack() {
     if (busy) return;
-    if (unsaved) setDiscardTarget(target);
-    else { reset(); if (target === 'choose') setStep('choose'); }
+    if (unsaved) setDiscarding(true);
+    else if (window.history.state?.idx > 0) nav(-1);
+    else nav('/');
   }
 
   async function discardRecording() {
@@ -754,11 +746,9 @@ export default function Record() {
       await deleteRecording(user.userId, draftRef.current?.clientActivityId || recovery?.clientActivityId);
       unlockRecording();
       if (!mountedRef.current) return;
-      const target = discardTarget;
       draftRef.current = null;
-      setDiscardTarget(null); setRecovery(null); setRecoveryReady(true); setStorageError('');
+      setDiscarding(false); setRecovery(null); setRecoveryReady(true); setStorageError('');
       reset();
-      if (target === 'choose') setStep('choose');
     } catch (error) {
       if (mountedRef.current) setErr(`Cannot discard local recording: ${error.message}`);
     } finally {
@@ -773,10 +763,10 @@ export default function Record() {
     : gps.state === 'locking' ? 'Getting a steady GPS signal'
     : gps.state === 'weak' ? 'Weak GPS signal' : 'GPS connected';
 
-  const discardDialog = discardTarget && <Modal title="Discard this activity?" onClose={() => { if (!busy) setDiscardTarget(null); }}>
+  const discardDialog = discarding && <Modal title="Discard this activity?" onClose={() => { if (!busy) setDiscarding(false); }}>
     <p className="muted">This removes the local backup for this account. If a save was attempted, the server may already
       have completed it; discarding does not undo rewards. Check your activity history before recording the route again.</p>
-    <div className="dialog-actions"><button className="secondary" disabled={busy} onClick={() => setDiscardTarget(null)}>Keep activity</button>
+    <div className="dialog-actions"><button className="secondary" disabled={busy} onClick={() => setDiscarding(false)}>Keep activity</button>
       <button className="danger" disabled={busy} onClick={discardRecording}>{busy ? 'Discarding...' : 'Discard'}</button></div>
   </Modal>;
 
@@ -787,7 +777,7 @@ export default function Record() {
         <p>Your saved route belongs to this account. GPS does not continue when this page is closed.</p>
       </header>
       {recovery && <section className="claim-progress">
-        <strong>{recovery.activityType === 1 ? 'Run' : 'Walk'} saved locally</strong>
+        <strong>Saved on this device</strong>
         <p>Last backup: {new Date(recovery.updatedAt).toLocaleString()}.
           {' '}{recovery.source === 'draw' ? recovery.drawPoints.length : recovery.livePoints.length} recorded points.</p>
         <p>Review and save the recorded portion, then start a new activity. We will not connect untracked gaps or award distance for them.</p>
@@ -797,36 +787,11 @@ export default function Record() {
       {err && <div className="notice error" role="alert">{err}</div>}
       {!recoveryReady && !storageError && <p role="status">Loading local recording...</p>}
       {storageError && <button className="secondary" onClick={() => setRecoveryVersion(value => value + 1)}>Retry recovery</button>}
-      {(recovery || storageError) && <button className="ghost" disabled={busy} onClick={() => setDiscardTarget('choose')}>Discard local recording</button>}
+      {(recovery || storageError) && <button className="ghost" disabled={busy} onClick={() => setDiscarding(true)}>Discard local recording</button>}
       {discardDialog}
     </div>
   );
 
-  if (step === 'choose') return (
-    <div className="wrap recording-page stack">
-      <h1 className="title">Ready to go?</h1>
-      <div className="activity-choices">
-        <button onClick={() => begin(0)}><Icon name="walk" size={40} /><span><strong>Go for a walk</strong>Claim ground at your own pace</span><Icon name="arrow-right" /></button>
-        <button className="run" onClick={() => begin(1)}><Icon name="run" size={40} /><span><strong>Head out for a run</strong>Cover more ground, faster</span><Icon name="arrow-right" /></button>
-      </div>
-      <div>
-        <div className="recording-guide">
-          <Icon name="location" /><div><strong>Keep this screen open</strong>
-            <p>Allow precise location. Phones can pause GPS when the screen is locked.</p></div>
-        </div>
-        <div className="recording-guide">
-          <Icon name="bases" /><div><strong>No loop required</strong>
-            <p>Any route can become a base. A closed loop can fill the space inside, too.</p></div>
-        </div>
-        {rules?.hiddenRadiusMeters > 0 && <div className="recording-guide">
-          <Icon name="shield" /><div><strong>Your start and finish stay private</strong>
-            <p>About {rules.hiddenRadiusMeters} m around them never becomes part of a base, so other players cannot see exactly where you live. Very short routes may not claim one.</p></div>
-        </div>}
-      </div>
-    </div>
-  );
-
-  const kind = activityType === 1 ? 'run' : 'walk';
   const gpsWaiting = gps.state === 'error' || gps.state === 'weak' || gps.state === 'locking' || staleGps;
 
   return (
@@ -834,9 +799,9 @@ export default function Record() {
       <div ref={containerRef} className="map-fill" role="region" aria-label="Map of your route" />
 
       <div className="map-head">
-        <button className="icon-button" onClick={() => requestExit('choose')} disabled={busy} aria-label="Choose another activity"><Icon name="arrow-left" /></button>
+        <button className="icon-button" onClick={goBack} disabled={busy} aria-label="Back"><Icon name="arrow-left" /></button>
         <div className="map-title">
-          <h1>{mode === 'draw' ? 'Tap the map to draw' : activityType === 1 ? 'Record a run' : 'Record a walk'}</h1>
+          <h1>{mode === 'draw' ? 'Tap the map to draw' : unsaved ? 'Recording' : 'Ready to go?'}</h1>
           {(mode === 'live' || mode === 'review') && <span role="status"
             className={`track-gps ${mode === 'review' || paused ? 'off' : gpsWaiting ? 'waiting' : ''}`}>{gpsLabel}</span>}
         </div>
@@ -848,7 +813,7 @@ export default function Record() {
       <div className="map-alerts">
         {storageError && <div className="notice error" role="alert">{storageError}</div>}
         {err && <div className="notice error" role="alert">{err}</div>}
-        {mode === 'live' && vehicleWarn && <div className="notice" role="status">Moving at vehicle speed. Only your longest walk or run portion counts.</div>}
+        {mode === 'live' && vehicleWarn && <div className="notice" role="status">{vehicleWarn}</div>}
         {locationNote && <div className="notice" role="status">{locationNote}</div>}
         {mapErr && <div className="notice" role="status">{mapErr}</div>}
         {rulesError && <div className="notice">{rulesError} <button className="ghost" onClick={() => setRulesVersion((v) => v + 1)}>Retry rules</button></div>}
@@ -888,13 +853,19 @@ export default function Record() {
               Clearing browser data removes the backup.</p>
             <p>The server checks your route before it confirms a base.
               {rules?.hiddenRadiusMeters > 0 && ` About ${rules.hiddenRadiusMeters} m around your start and finish stays hidden and is not claimed.`}</p>
-            <button className="ghost discard-button" onClick={() => requestExit('idle')} disabled={busy}>Discard activity</button>
+            <button className="ghost discard-button" onClick={goBack} disabled={busy}>Discard activity</button>
           </details>
         </>}
 
         {!unsaved && !result && <>
-          <div className="track-actions"><button className="start-recording" disabled={busy} onClick={startLive}><Icon name={kind} size={26} />Start {kind}</button></div>
-          <p className="track-note">Keep this screen open so GPS keeps working.</p>
+          <div className="track-actions"><button className="start-recording" disabled={busy} onClick={startLive}><Icon name="play" size={22} /> Start</button></div>
+          <p className="track-note start-note">Walk or run, and keep this screen open.</p>
+          <details className="track-more">
+            <summary>Good to know</summary>
+            <p>Switch between walking and running any time. It all counts.</p>
+            <p>Allow precise location. Any route can win land, and a closed loop wins the space inside too.</p>
+            {rules?.hiddenRadiusMeters > 0 && <p>About {rules.hiddenRadiusMeters} m around your start and finish stays private and never becomes a base, so very short routes may not win one.</p>}
+          </details>
           {rules?.allowMockActivities === true && <details className="developer-tools">
             <summary>Developer tools</summary>
             <p>Draw a test route instead of recording GPS. Drawn activities are simulated.</p>
@@ -905,9 +876,9 @@ export default function Record() {
         </>}
       </section>
 
-      {result && <ActivityResult result={result} coords={result.route || []} activityType={activityType}
+      {result && <ActivityResult result={result} coords={result.route || []}
         stage={{ map: mapRef.current, before: landRef.current, fetchLand, showLand }}
-        onClose={() => setResult(null)} onAnother={() => { reset(); setStep('choose'); }} />}
+        onClose={() => setResult(null)} onAnother={reset} />}
       {discardDialog}
     </div>
   );

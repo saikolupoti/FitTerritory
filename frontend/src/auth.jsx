@@ -88,7 +88,7 @@ export function AuthProvider({ children }) {
   const isAuthed = !!getToken() && !!user;
 
   return (
-    <AuthContext.Provider value={{ user, ready, isAuthed, login, register, logout, updateUser, sessionMessage }}>
+    <AuthContext.Provider value={{ user, ready, isAuthed, login, register, accept: persist, logout, updateUser, sessionMessage }}>
       {children}
     </AuthContext.Provider>
   );

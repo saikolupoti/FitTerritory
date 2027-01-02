@@ -200,7 +200,11 @@ export default function WinStage({ result, coords, stage, onClose, onShare }) {
           <div><strong><CountUp value={Math.round(area)} /></strong><span>{result.territory.action === 'Created' ? 'm² of new land' : `m² in ${result.territory.territoryName}`}</span></div>
         </div>
         <NewlyEarned result={result} brief />
-        {story.rival && <WeekDuel rival={result.territory.previousOwnerUsername} />}
+        {result.territory.repeatRival && <div className="duel repeat">
+          <span className="face plain" aria-hidden="true"><Icon name="shield" size={22} /></span>
+          <div><strong>The land is yours</strong><span>You already got takeover points from {result.territory.previousOwnerUsername || 'this rival'} today, so this walk earns walking points only. They start again tomorrow.</span></div>
+        </div>}
+        {story.rival && !result.territory.repeatRival && <WeekDuel rival={result.territory.previousOwnerUsername} />}
         <dl className="result-metrics three">
           <div><dt>Distance</dt><dd>{(result.distanceMeters / 1000).toFixed(2)} <small>km</small></dd></div>
           <div><dt>Time</dt><dd>{formatDuration(result.durationSeconds)}</dd></div>

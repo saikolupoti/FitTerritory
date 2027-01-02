@@ -21,11 +21,13 @@ public interface IAppDbContext
     DbSet<PushSubscription> PushSubscriptions { get; }
     DbSet<PushSettings> PushSettings { get; }
     DbSet<PushKey> PushKeys { get; }
+    DbSet<PasswordReset> PasswordResets { get; }
 
     Task<IDbContextTransaction> BeginTransactionAsync();
     Task LockActivityAsync(Guid activityId);
     Task LockTerritoryClaimsAsync();
     Task LockPairAsync(Guid low, Guid high);
+    Task LockAccountAsync(Guid userId);
 
     // Does nothing when there already is one.
     Task AddPushKeyAsync(PushKey key);

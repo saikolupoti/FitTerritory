@@ -8,6 +8,10 @@ public class User
     public string Username { get; set; } = default!;
     public string Email { get; set; } = default!;
     public string PasswordHash { get; set; } = default!;
+
+    // Sign-ins from before the latest password change carry an older number and stop working.
+    public int TokenVersion { get; set; }
+
     public string? City { get; set; }
 
     // FCM device token for push notifications

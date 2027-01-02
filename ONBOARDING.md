@@ -210,8 +210,11 @@ The values live in `appsettings.json` under `Activity` and `Territory`.
 | Minimum distance to claim | 250 m |
 | Ribbon width | about 30 m (15 m each side) |
 | Hidden from bases | about 200 m around each start and finish; distance and points still count |
-| Vehicle speed | over 6.5 m/s across a 25 s window, for 60 s, or a fast finish to the route |
+| Ride | over 20 km/h across a 25 s window, for more than 60 s in one go. It is cut out and the longest walk or run counts |
 | Maximum average speed | 8 m/s |
+| Only a ride | less than 100 m of walking or running is left beside a ride |
+| Computed GPS | readings that follow perfect steps with one fixed accuracy, as some fake-GPS apps send |
+| Takeover points | once per rival and local day; the land still changes hands every time |
 | Smallest ground that changes hands | 300 m² |
 | Smallest piece an owner keeps | 300 m² |
 | Sharing window | 60 s |
@@ -222,6 +225,13 @@ The values live in `appsettings.json` under `Activity` and `Territory`.
 | Oldest recording accepted | 30 days |
 
 A streak grows by one for each consecutive **local** calendar day with a completed activity.
+Walking and running are one activity, with one Start button: people switch as often as they like.
+`ActivityType` stays in the database for older apps and recordings, but nothing depends on it. The GPS
+cleaning follows the pace instead (`agilityByPace` in `gpsFilter.js`).
+
+A recording that is only a ride or has computed GPS is saved as `Rejected` with a `RejectCode` (`fast` or
+`gps`). It stays in the player's list, but gives no points, land or streak.
+
 One missed day in any seven is a rest day and does not end it; two missed days in a row always do.
 
 Level `n` starts at `100 * n * (n - 1)` points: 0, 200, 600, 1,200, 2,000 and so on.
@@ -248,6 +258,7 @@ The browser sends its UTC offset for this. A missed day resets it.
 | `Friendships` | Friends and open requests | One row per pair, ids in order; a declined request stays, so it cannot be repeated |
 | `UserBlocks` | Who blocked whom | Stops requests and invite links, not play on the same map |
 | `RivalScores` | How often one player took land from another | Written inside the claim transaction, because `Captures` disappears with its base |
+| `PasswordResets` | The open reset code of a player, hashed | One row per player; 10 minutes, 5 tries, 5 emails a day |
 | `PushSubscriptions`, `PushSettings` | Browsers that accept notifications, and what each player wants | A browser belongs to whoever signed in there last |
 | `PushKeys` | The key pair for web push, made on first use | Never change it: every subscription would stop working |
 
@@ -278,6 +289,10 @@ Errors look like `{ "error": "message" }`.
 | Method and route | Purpose |
 | --- | --- |
 | `POST /api/auth/register`, `POST /api/auth/login` | Returns a JWT |
+| `GET /api/auth/options` | Whether passwords can be reset here, so the app knows to show the link |
+| `POST /api/auth/forgot`, `/forgot/check`, `/forgot/reset` | Email a code; check it; set a new password and sign in |
+| `GET /api/auth/contents`, `POST /api/auth/delete` | What deleting would remove; delete the account (needs the password) |
+| `POST /api/errors` | The app reports a broken screen. No sign-in, 10 a minute per IP |
 | `GET /api/auth/me?utcOffsetMinutes=` | Profile, points and current streak |
 | `GET /api/progress?utcOffsetMinutes=` | Level, streak, bests, badges, this week and last week |
 | `GET /api/progress/weekly-group?utcOffsetMinutes=` | This week's group and last week's place |
@@ -356,6 +371,10 @@ variables. Use a double underscore for nesting.
 | `RateLimits__ActivitiesPerMinute` | Optional | Activity requests per user (120) |
 | `RateLimits__SocialPerMinute` | Optional | Friend, name and notification changes per user (40) |
 | `RateLimits__InvitesPerMinute` | Optional | Invite links opened per IP (30) |
+| `Email__ApiKey` | For email | Key of a Brevo account. Without it "Forgot password?" stays hidden and nothing is sent |
+| `Email__From` | For email | Sender address on a domain verified in Brevo |
+| `Email__OwnerAddress` | Optional | Where error alerts go |
+| `Activity__CheckFakeGps` | Optional | Turns the computed-GPS check off (`false`) |
 | `Activity__AllowMockActivities` | Optional | Enables drawn routes; ignored outside Development |
 | `ASPNETCORE_FORWARDEDHEADERS_ENABLED` | Set in the Dockerfile | Reads the visitor's IP from the proxy |
 
@@ -384,7 +403,11 @@ Know these limits before a public launch:
 - `User.PrivacyLevel` exists but nothing uses it: nobody can hide their bases completely.
 - **GPS data comes from the client and can be faked.** The checks stop casual cheating and
   resubmitting a walk. They cannot prove that someone was really there.
-- Tokens last 30 days and cannot be revoked. There is no password reset or account deletion.
+- Tokens last 30 days. Each carries the player's `TokenVersion`; a password reset raises it, and deleting
+  the account removes it, so older tokens stop working. `SessionGuard` remembers the answer for up to
+  five minutes per server, so with several servers it can take that long.
+- Email addresses are not verified at sign-up. Someone who mistypes theirs cannot reset the password.
+- Error emails are cleaned of addresses, ids and coordinates, and limited to 10 a day.
 - The centre of each claim is sent to Nominatim to find the city.
 
 ## 12. Tests
@@ -404,7 +427,8 @@ dotnet test
 ```
 
 `RuleTests.cs` covers vehicle trimming, streaks, key checks and geometry. `ProgressTests.cs` covers
-rest days, levels, badges, weeks and groups. `ApiTests.cs` runs
+rest days, levels, badges, weeks and groups. `SafetyTests.cs` covers fair play, password reset, account
+deletion and error alerts. `ApiTests.cs` runs
 the real API against PostGIS: claims, captures, splits, holes, duplicates, parallel
 requests, leaderboards and limits. Add a test with every rule change.
 
@@ -440,9 +464,9 @@ The Dockerfile targets hosts such as Render that set `PORT`; Supabase and Neon b
 **Before a public launch**
 
 1. Privacy: trim the bases claimed before privacy zones (section 11), and enforce `PrivacyLevel`.
-2. Password reset, account deletion, and shorter or revocable tokens.
+2. Set up email (section 10), then decide on verifying addresses at sign-up and on password rules.
 3. Continuous integration that runs both test suites. There is none today.
-4. Decide on a capture cooldown. It is off, so two accounts can trade a base for points.
+4. Decide on a capture cooldown. It is off; takeover points are limited to once per rival and day.
 
 **Product gaps**
 

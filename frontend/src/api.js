@@ -40,7 +40,7 @@ async function request(path, { method = 'GET', body, auth = true } = {}) {
 
   if (!res.ok) {
     const msg = (data && (data.message || data.error || data.title)) || text || `HTTP ${res.status}`;
-    throw new Error(msg);
+    throw Object.assign(new Error(msg), { fromServer: true });
   }
   return data;
 }
@@ -58,6 +58,12 @@ export const api = {
   // ---- Auth ----
   register: (payload) => request('/auth/register', { method: 'POST', body: payload, auth: false }),
   login: (payload) => request('/auth/login', { method: 'POST', body: payload, auth: false }),
+  authOptions: () => request('/auth/options', { auth: false }),
+  forgot: (email) => request('/auth/forgot', { method: 'POST', body: { email }, auth: false }),
+  checkCode: (email, code) => request('/auth/forgot/check', { method: 'POST', body: { email, code }, auth: false }),
+  resetPassword: (email, code, password) => request('/auth/forgot/reset', { method: 'POST', body: { email, code, password }, auth: false }),
+  accountContents: () => request('/auth/contents'),
+  deleteAccount: (password) => request('/auth/delete', { method: 'POST', body: { password } }),
   me: () => request(`/auth/me?utcOffsetMinutes=${utcOffsetMinutes()}`),
   updateProfile: (payload) => request('/auth/profile', { method: 'PUT', body: payload }),
 
@@ -65,8 +71,8 @@ export const api = {
   activityRules: () => request('/activities/rules'),
   activitySummary: (from, to) =>
     request(`/activities/summary?${new URLSearchParams({ from, to })}`),
-  startActivity: (activityType, clientActivityId) =>
-    request('/activities/start', { method: 'POST', body: { activityType, clientActivityId } }),
+  startActivity: (clientActivityId) =>
+    request('/activities/start', { method: 'POST', body: { clientActivityId } }),
   uploadPoints: (activityId, points) =>
     request(`/activities/${activityId}/points`, { method: 'POST', body: { points } }),
   replacePoints: (activityId, points, rawTrack) =>

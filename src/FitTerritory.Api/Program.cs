@@ -29,6 +29,7 @@ builder.Services.PostConfigure<ActivitySettings>(settings =>
     if (!builder.Environment.IsDevelopment())
         settings.AllowMockActivities = false;
 });
+builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection("Email"));
 builder.Services.Configure<TerritorySettings>(builder.Configuration.GetSection("Territory"));
 
 // Application + Infrastructure services
@@ -48,6 +49,8 @@ builder.Services.AddHttpClient<IReverseGeocoder, ReverseGeocoder>(c =>
 builder.Services.AddHttpClient<WebPushClient>(c => c.Timeout = TimeSpan.FromSeconds(10))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddHostedService<PushWorker>();
+builder.Services.AddHttpClient<MailClient>(c => c.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddHostedService<MailWorker>();
 
 builder.Services.AddControllers();
 
@@ -89,6 +92,20 @@ builder.Services
             ValidateIssuerSigningKey = true,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Secret)),
             ValidateLifetime = true
+        };
+        // A new password or a deleted account ends older sign-ins. A database problem here is an
+        // error like any other, not a reason to sign people out.
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var services = context.HttpContext.RequestServices;
+                var version = context.Principal!.FindFirst(JwtSettings.VersionClaim)?.Value;
+                if (!await services.GetRequiredService<SessionGuard>().AllowsAsync(
+                        services.GetRequiredService<IAppDbContext>(), context.Principal.GetUserId(),
+                        int.TryParse(version, out var number) ? number : 0))
+                    context.Fail("This sign-in has ended.");
+            }
         };
     });
 builder.Services.AddAuthorization();

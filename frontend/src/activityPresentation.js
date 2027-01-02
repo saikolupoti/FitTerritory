@@ -25,7 +25,18 @@ export function timeAgo(value, now = Date.now()) {
   return new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+// Saved, but worth nothing, by the server's reject code.
+export const UNCOUNTED = {
+  fast: 'Too fast to count',
+  gps: 'This GPS looks wrong',
+};
+
 export function territoryOutcome(result) {
+  if (result.status === 'Rejected' && result.rejectCode) {
+    return { label: UNCOUNTED[result.rejectCode] || 'Not counted', icon: result.rejectCode === 'fast' ? 'activity' : 'alert',
+      title: UNCOUNTED[result.rejectCode] || 'Activity not counted',
+      description: "This is saved in your activities, but it can't win land." };
+  }
   if (result.status === 'Rejected') {
     return { label: 'Not counted', title: 'Activity not counted', icon: 'alert',
       description: result.rejectReason || 'The recorded route did not meet the activity requirements.' };

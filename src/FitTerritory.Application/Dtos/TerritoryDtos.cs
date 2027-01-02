@@ -8,7 +8,9 @@ public record TerritoryResult(
     double AreaSqM,
     int BonusPoints,
     double OverlapPercentage,
-    string? PreviousOwnerUsername);
+    string? PreviousOwnerUsername,
+    // Takeover points for this rival were already earned today.
+    bool RepeatRival = false);
 
 // Summary of a territory for list/detail responses. Center is the polygon centroid.
 public record TerritorySummary(

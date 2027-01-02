@@ -5,7 +5,7 @@ import Modal from './Modal';
 const LOOP = 'M70 128 L74 56 L122 40 L190 48 L206 92 L176 130 L96 136 Z';
 const Streets = () => <path className="g-street" d="M0 48H280M0 92H280M0 136H280M54 0V170M122 0V170M190 0V170M240 0V170" />;
 const PAGES = [
-  { title: 'Walk anywhere', text: 'Press Record and go outside. Your path is drawn on the map as you move.',
+  { title: 'Walk or run anywhere', text: 'Press Start and go outside. Switch between walking and running any time. Your path is drawn on the map as you move.',
     art: <><Streets /><path className="g-route" d="M70 128 L74 56 L122 40 L190 48" /><circle className="g-start" cx="70" cy="128" r="7" /><circle className="g-head" cx="190" cy="48" r="9" /></> },
   { title: 'Come back to fill the loop', text: 'Finish close to where you started and everything inside is yours. A one-way walk gives you a strip along your path.',
     art: <><Streets /><path className="g-mine" d={LOOP} /><path className="g-route" d={LOOP} /><circle className="g-start" cx="70" cy="128" r="7" /></> },
@@ -30,7 +30,7 @@ export default function Guide({ onClose, onStart }) {
       </div>
       <div className="dialog-actions">
         <button className="secondary" onClick={() => (page ? setPage(page - 1) : onClose())}>{page ? 'Back' : 'Skip'}</button>
-        <button onClick={() => (last ? onStart() : setPage(page + 1))}>{last ? <>Start a walk <Icon name="arrow-right" size={18} /></> : 'Next'}</button>
+        <button onClick={() => (last ? onStart() : setPage(page + 1))}>{last ? <>Start <Icon name="arrow-right" size={18} /></> : 'Next'}</button>
       </div>
     </Modal>
   );

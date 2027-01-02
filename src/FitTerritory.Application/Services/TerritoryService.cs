@@ -59,11 +59,11 @@ public class TerritoryService : ITerritoryService
     }
 
     public async Task<TerritoryResult?> ProcessLoopAsync(
-        Activity activity, IReadOnlyList<ActivityPoint> points, ClaimPlan plan)
+        Activity activity, IReadOnlyList<ActivityPoint> points, ClaimPlan plan, int utcOffsetMinutes = 0)
     {
         var (claims, _, city) = plan;
         if (claims.Count == 0) return null;
-        if (claims.Count == 1) return await ClaimAsync(activity, claims[0], city);
+        if (claims.Count == 1) return await ClaimAsync(activity, claims[0], city, utcOffsetMinutes);
 
         // GPS gaps or hidden places left separate areas. The largest always claims, as for any route. The
         // others claim when they hold enough walking to have been an activity of their own.
@@ -73,7 +73,7 @@ public class TerritoryService : ITerritoryService
         {
             if (i > 0 && WalkedInside(claims[i], stretches) < _activityCfg.MinClaimDistanceMeters) continue;
 
-            var result = await ClaimAsync(activity, claims[i], city);
+            var result = await ClaimAsync(activity, claims[i], city, utcOffsetMinutes);
             // Later areas must see this one (names, merging with own bases).
             await _db.SaveChangesAsync();
             if (result != null)
@@ -96,7 +96,7 @@ public class TerritoryService : ITerritoryService
     }
 
     // Apply one connected area. The caller owns the transaction and the global lock.
-    private async Task<TerritoryResult?> ClaimAsync(Activity activity, Polygon claim, string? city)
+    private async Task<TerritoryResult?> ClaimAsync(Activity activity, Polygon claim, string? city, int utcOffsetMinutes)
     {
         var challenger = await _db.Users.FindAsync(activity.UserId);
         var now = DateTime.UtcNow;
@@ -227,7 +227,12 @@ public class TerritoryService : ITerritoryService
         if (!captured)
             AddHistory(_db, survivor.Id, null, activity.UserId, activity.Id, 0, action, now);
 
-        await CountTakeoversAsync(activity.UserId, captures.Select(c => c.Base).ToList(), survivor.Id, now);
+        bool freshRival = await CountTakeoversAsync(
+            activity.UserId, captures.Select(c => c.Base).ToList(), survivor.Id, now, utcOffsetMinutes);
+        // The land changes hands as often as people walk for it, but points for the same rival come
+        // once a day, so two accounts cannot pass land back and forth for points.
+        bool repeat = captured && !freshRival;
+        if (repeat) bonus = 0;
 
         var rivalName = challenger?.Username ?? "A rival";
         foreach (var (t, fully, _) in captures)
@@ -246,13 +251,17 @@ public class TerritoryService : ITerritoryService
 
         var main = captures.OrderByDescending(c => c.Fully).ThenByDescending(c => c.Overlap).FirstOrDefault();
         return new TerritoryResult(action, survivor.Id, survivor.Name, finalArea, bonus,
-            Math.Round(main.Overlap * 100, 1), main.Base?.Owner?.Username);
+            Math.Round(main.Overlap * 100, 1), main.Base?.Owner?.Username, repeat);
     }
 
     // The caller holds the claims lock, so no other walk changes these rows meanwhile.
-    private async Task CountTakeoversAsync(Guid winnerId, List<Territory> taken, Guid territoryId, DateTime now)
+    // True when at least one of these rivals has not given takeover points yet today.
+    private async Task<bool> CountTakeoversAsync(
+        Guid winnerId, List<Territory> taken, Guid territoryId, DateTime now, int utcOffsetMinutes)
     {
-        if (taken.Count == 0) return;
+        if (taken.Count == 0) return false;
+        bool fresh = false;
+        var today = LocalDay.Of(now, utcOffsetMinutes);
         var losers = taken.Select(t => t.OwnerUserId).Distinct().ToList();
         await _db.RivalScores.Where(r => r.WinnerId == winnerId && losers.Contains(r.LoserId)).LoadAsync();
         foreach (var t in taken.OrderBy(t => t.AreaSqM)) // the largest is the one remembered by name
@@ -264,7 +273,11 @@ public class TerritoryService : ITerritoryService
             score.LastAt = now;
             score.LastBaseName = t.Name;
             score.LastTerritoryId = territoryId;
+            if (score.LastBonusAt is { } last && LocalDay.Of(last, utcOffsetMinutes) >= today) continue;
+            score.LastBonusAt = now;
+            fresh = true;
         }
+        return fresh;
     }
 
     public async Task<TerritorySummary> RenameAsync(Guid userId, Guid territoryId, string name)
@@ -416,7 +429,7 @@ public class TerritoryService : ITerritoryService
             c.Id,
             c.Action,
             c.PreviousOwnerId is { } pid && names.TryGetValue(pid, out var pn) ? pn : null,
-            names.TryGetValue(c.NewOwnerId, out var nn) ? nn : "Unknown",
+            names.TryGetValue(c.NewOwnerId, out var nn) ? nn : "A former player",
             c.OverlapPercentage,
             c.CapturedAt)).ToList();
     }

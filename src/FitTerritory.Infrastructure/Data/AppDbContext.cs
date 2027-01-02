@@ -25,6 +25,7 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<PushSettings> PushSettings => Set<PushSettings>();
     public DbSet<PushKey> PushKeys => Set<PushKey>();
+    public DbSet<PasswordReset> PasswordResets => Set<PasswordReset>();
 
     public Task<IDbContextTransaction> BeginTransactionAsync() =>
         Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
@@ -53,6 +54,13 @@ public class AppDbContext : DbContext, IAppDbContext
         RequireTransaction();
         return Database.ExecuteSqlInterpolatedAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({$"friends {low:D} {high:D}"}, 0))");
+    }
+
+    public Task LockAccountAsync(Guid userId)
+    {
+        RequireTransaction();
+        return Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({$"account {userId:D}"}, 0))");
     }
 
     public Task AddPushKeyAsync(PushKey key) => Database.ExecuteSqlInterpolatedAsync(
@@ -89,6 +97,7 @@ public class AppDbContext : DbContext, IAppDbContext
             e.HasKey(a => a.Id);
             // Finds a user's activities, and totals distance without reading the wide rows.
             e.HasIndex(a => new { a.UserId, a.Status }).IncludeProperties(a => a.DistanceMeters);
+            e.Property(a => a.RejectCode).HasMaxLength(10);
             e.Property(a => a.CompletionReceiptJson).HasColumnType("jsonb");
             // Store the route as a PostGIS geometry with a GiST spatial index.
             e.Property(a => a.RouteLine).HasColumnType("geometry(LineString,4326)");
@@ -197,6 +206,13 @@ public class AppDbContext : DbContext, IAppDbContext
         {
             e.HasKey(s => s.UserId);
             e.HasOne(s => s.User).WithOne().HasForeignKey<PushSettings>(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<PasswordReset>(e =>
+        {
+            e.HasKey(r => r.UserId);
+            e.Property(r => r.CodeHash).HasMaxLength(64).IsRequired();
+            e.HasOne<User>().WithOne().HasForeignKey<PasswordReset>(r => r.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<PushKey>(e => e.Property(k => k.Id).ValueGeneratedNever());

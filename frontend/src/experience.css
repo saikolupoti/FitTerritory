@@ -1,16 +1,6 @@
 .eyebrow { display: block; color: var(--primary); font-size: 13px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
 .icon-button { display: inline-flex; justify-content: center; align-items: center; min-width: 44px; min-height: 44px; padding: 10px; flex: none; }
 .recording-page { width: 100%; max-width: 780px; gap: 18px; }
-.activity-choices { display: grid; gap: 12px; }
-.activity-choices button { display: flex; align-items: center; gap: 18px; min-height: 104px; padding: 20px 22px; border-radius: 24px; text-align: left; box-shadow: none; }
-.activity-choices .run { background: var(--ink); color: var(--bg); }
-.activity-choices .run:hover { background: var(--ink-2); }
-.activity-choices button > span { flex: 1; font-weight: 400; font-size: 13px; }
-.activity-choices strong { display: block; font-size: 22px; font-weight: 800; letter-spacing: -.03em; }
-.recording-guide { display: flex; align-items: flex-start; gap: 14px; padding: 18px 4px; border-bottom: 1px solid var(--line); }
-.recording-guide > svg { color: var(--primary); flex: none; margin-top: 2px; }
-.recording-guide strong { font-size: 16px; }
-.recording-guide p { color: var(--muted); font-size: 13px; line-height: 1.65; margin: 6px 0 0; }
 .notice { background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--primary); border-radius: 12px; padding: 12px 14px; font-size: 13px; line-height: 1.6; color: var(--muted); }
 .notice.error { border-left-color: var(--red); color: var(--red); }
 .developer-tools { border-top: 1px solid var(--line); padding: 14px 0; color: var(--muted); font-size: 13px; }

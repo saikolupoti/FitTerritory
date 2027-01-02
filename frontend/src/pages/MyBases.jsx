@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
 import { isUnnamed } from '../names';
-import { formatDuration, formatPace, timeAgo } from '../activityPresentation';
+import { UNCOUNTED, formatDuration, formatPace, timeAgo } from '../activityPresentation';
 import BaseTabs from '../components/BaseTabs';
 import BaseThumb from '../components/BaseThumb';
 import RouteThumb from '../components/RouteThumb';
@@ -102,7 +102,7 @@ export default function MyBases() {
         {bases?.length === 0 && <div className="empty-activity">
           <Icon name="bases" size={40} /><h2>Your first base starts with a walk</h2>
           <p>Any route can claim ground. You do not need to return to your starting point.</p>
-          <button onClick={() => nav('/record', { state: { activityType: 0 } })}>Start a walk <Icon name="arrow-right" size={18} /></button>
+          <button onClick={() => nav('/record')}>Start <Icon name="arrow-right" size={18} /></button>
         </div>}
         {bases?.length > 0 && <p className="list-total"><strong>{Math.round(held).toLocaleString()} m²</strong> held across {bases.length} {bases.length === 1 ? 'base' : 'bases'}</p>}
         {lost.length > 0 && <ul className="rows" aria-label="Land you lost">
@@ -149,15 +149,16 @@ export default function MyBases() {
         {walks?.length === 0 && <div className="empty-activity">
           <Icon name="walk" size={40} /><h2>No activities yet</h2>
           <p>A short walk is a good place to start. Your routes will appear here.</p>
-          <button onClick={() => nav('/record')}>Record an activity</button>
+          <button onClick={() => nav('/record')}>Start</button>
         </div>}
         <ul className="rows">
           {walks?.map((walk) => <li key={walk.id}>
             <button className="row-button" onClick={() => setDetail(walk)}>
               <RouteThumb coords={walk.route} breaks={walk.routeBreaks} size={64} height={64} stroke={2.5} />
               <span className="grow"><strong>{(walk.distanceMeters / 1000).toFixed(2)} km</strong>
-                <span>{walk.activityType === 1 ? 'Run' : 'Walk'} &middot; {formatDuration(walk.durationSeconds)} &middot; {formatPace(walk.durationSeconds, walk.distanceMeters)} /km</span>
-                <span>{timeAgo(walk.endTime || walk.startTime)}{walk.isClosedRoute && ' \u00b7 Loop bonus'}</span></span>
+                <span>{formatDuration(walk.durationSeconds)} &middot; {formatPace(walk.durationSeconds, walk.distanceMeters)} /km</span>
+                <span>{timeAgo(walk.endTime || walk.startTime)}{walk.isClosedRoute && !walk.rejectCode && ' \u00b7 Loop bonus'}</span>
+                {walk.rejectCode && <span className="uncounted">{UNCOUNTED[walk.rejectCode] || 'Not counted'}. No points or land</span>}</span>
               <Icon name="chevron-right" size={18} />
             </button>
           </li>)}
@@ -168,8 +169,8 @@ export default function MyBases() {
       {naming && <NameLand land={naming} username={user?.username} onClose={() => setNaming(null)} onSaved={(saved) => {
         setBases((list) => list.map((base) => (base.id === saved.id ? { ...base, name: saved.name } : base))); setNaming(null); }} />}
       {detail && <Modal title={formatDate(detail.endTime || detail.startTime)} onClose={() => setDetail(null)}>
-        <div className="history-detail-heading"><Icon name={detail.activityType === 1 ? 'run' : 'walk'} />
-          <h3>{detail.activityType === 1 ? 'Run' : 'Walk'} saved</h3>
+        <div className="history-detail-heading"><Icon name="route" />
+          <h3>Activity saved</h3>
         </div>
         <div className="result-route"><RouteThumb coords={detail.route} breaks={detail.routeBreaks} size={360} height={220} /></div>
         <dl className="result-metrics three">
@@ -177,13 +178,14 @@ export default function MyBases() {
           <div><dt>Time</dt><dd>{formatDuration(detail.durationSeconds)}</dd></div>
           <div><dt>Pace</dt><dd>{formatPace(detail.durationSeconds, detail.distanceMeters)} <small>/km</small></dd></div>
         </dl>
-        {detail.isClosedRoute && <p className="route-context">Loop bonus included.</p>}
+        {detail.rejectCode && <p className="notice"><strong>{UNCOUNTED[detail.rejectCode] || 'Not counted'}.</strong> {detail.rejectReason}</p>}
+        {detail.isClosedRoute && !detail.rejectCode && <p className="route-context">Loop bonus included.</p>}
         <div className="dialog-actions">
           <button className="secondary" onClick={() => setDetail(null)}>Done</button>
-          <button onClick={() => setSharing(true)}><Icon name="share" size={18} /> Share</button>
+          {!detail.rejectCode && <button onClick={() => setSharing(true)}><Icon name="share" size={18} /> Share</button>}
         </div>
       </Modal>}
-      {detail && sharing && <ShareCard activity={detail} title={`${detail.activityType === 1 ? 'Run' : 'Walk'} done`} onClose={() => setSharing(false)} />}
+      {detail && sharing && <ShareCard activity={detail} title={"Activity done"} onClose={() => setSharing(false)} />}
     </div>
   );
 }

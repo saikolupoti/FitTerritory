@@ -7,6 +7,9 @@ public class JwtSettings
     // Published in this repository, so anyone could forge tokens signed with it.
     private const string DevelopmentSecretPrefix = "dev-only-";
 
+    // See SessionGuard. Tokens from before this existed have none, which counts as 0.
+    public const string VersionClaim = "ver";
+
     public string Secret { get; set; } = "";
     public string Issuer { get; set; } = "FitTerritory";
     public string Audience { get; set; } = "FitTerritory";

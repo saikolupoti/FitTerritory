@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
-import { formatDuration } from '../activityPresentation';
+import { UNCOUNTED, formatDuration } from '../activityPresentation';
 import Icon from '../components/Icon.jsx';
 import RouteThumb from '../components/RouteThumb.jsx';
 import 'maplibre-gl/dist/maplibre-gl.css'; // here, so it stays before the theme styles
@@ -70,8 +70,7 @@ function TargetCard({ target, known, isNew, more, onMore, where, onStart }) {
       {where.canAsk && <button type="button" className="home-text-button target-ask" onClick={where.ask}><Icon name="location" size={18} /> Use my location to find land near me</button>}
       {where.problem && <p className="target-problem" role="status">{where.problem}</p>}
       <div className="target-go">
-        <button type="button" onClick={() => onStart(0)}><Icon name="walk" size={24} /> Start a walk</button>
-        <button type="button" className="secondary" onClick={() => onStart(1)} aria-label="Start a run"><Icon name="run" size={24} /> Run</button>
+        <button type="button" onClick={onStart}><Icon name="play" size={22} /> Start</button>
       </div>
     </section>
   );
@@ -179,7 +178,7 @@ export default function Home() {
   }
   const mine = territories.data;
   const recent = activities.data?.slice(0, 3);
-  const start = (activityType) => nav('/record', { state: { activityType } });
+  const start = () => nav('/record');
   const entries = resources.group.data;
   const me = entries?.find((entry) => entry.userId === user?.userId);
 
@@ -250,8 +249,9 @@ export default function Home() {
                       <span className="home-route-thumbnail"><RouteThumb coords={activity.route} breaks={activity.routeBreaks} size={60} height={60} stroke={2.5} /></span>
                       <span className="home-activity-copy">
                         <strong>{distance(activity.distanceMeters)} km</strong>
-                        <span>{activity.activityType === 1 ? 'Run' : 'Walk'} &middot; {formatDuration(activity.durationSeconds)}
+                        <span>{formatDuration(activity.durationSeconds)}
                           {!Number.isNaN(date.getTime()) && <> &middot; <time dateTime={date.toISOString()}>{date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</time></>}</span>
+                        {activity.rejectCode && <span className="uncounted">{UNCOUNTED[activity.rejectCode] || 'Not counted'}</span>}
                       </span>
                       <Icon name="chevron-right" size={18} />
                     </Link>

@@ -77,7 +77,7 @@ function FriendSheet({ friend, onClose, onChanged }) {
       </div> : <>
         <div className="dialog-actions">
           <button className="secondary" onClick={() => nav(`/map?player=${friend.userId}`)}><Icon name="map" /> Show land</button>
-          <button onClick={() => nav('/record', { state: { activityType: 0 } })}><Icon name="walk" /> {friend.lastLostAt ? 'Win it back' : 'Start a walk'}</button></div>
+          <button onClick={() => nav('/record')}><Icon name="walk" /> {friend.lastLostAt ? 'Win it back' : 'Start'}</button></div>
         <button type="button" className="text-button" onClick={() => setAsking(true)}>Remove or block</button></>}
     </Modal>
   );

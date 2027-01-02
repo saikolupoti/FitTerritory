@@ -38,7 +38,7 @@ export default function WeeklyGroup() {
     </div> : <div className="empty-activity"><Icon name="trophy" size={40} />
       <h2>Join this week's group</h2>
       <p>Your first walk of the week puts you in a group of up to 30 players. Everyone starts from zero on Monday.</p>
-      <button onClick={() => nav('/record', { state: { activityType: 0 } })}><Icon name="walk" /> Start a walk</button>
+      <button onClick={() => nav('/record')}><Icon name="walk" /> Start</button>
     </div>}
     {lastWeek && <p className="notice">Last week you came {ordinal(lastWeek.rank)} of {lastWeek.players} with {lastWeek.points.toLocaleString()} points.</p>}
     {me && <ol className="rows">

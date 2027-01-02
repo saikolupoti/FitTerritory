@@ -180,10 +180,17 @@ public class ActivityService : IActivityService
         // (e.g. the user forgot to stop the timer and biked home). Foot movement —
         // walk or run, or a mix of both — is kept.
         double trimmedMeters = 0;
+        bool onlyRide = false;
         if (!IsPermittedMock(points))
-            points = VehicleTrimmer.KeepLongestFootPortion(points, _cfg,
+        {
+            var foot = VehicleTrimmer.KeepLongestFootPortion(points, _cfg,
                 (a, b) => _geo.Haversine(a.Latitude, a.Longitude, b.Latitude, b.Longitude),
                 out trimmedMeters);
+            // Nothing worth keeping beside the ride: save it whole, so the player sees what was refused.
+            onlyRide = trimmedMeters > 0 && _geo.TotalDistanceMeters(foot) < _cfg.MinFootMeters;
+            if (onlyRide) trimmedMeters = 0;
+            else points = foot;
+        }
 
         // The activity happened when it was recorded, not when it was uploaded.
         var now = DateTime.UtcNow;
@@ -205,15 +212,17 @@ public class ActivityService : IActivityService
         activity.IsClosedRoute = IsClosedLoop(points, activity.DistanceMeters, activity.DurationSeconds);
 
         string? note = trimmedMeters > 0
-            ? $"Part of this route looked like vehicle travel, so {trimmedMeters / 1000.0:F2} km wasn't counted — only your longest walk/run portion earns a base."
+            ? $"Part of this looked like a ride, so we counted only your longest walk or run. {trimmedMeters / 1000.0:F2} km wasn't counted."
             : null;
         if (breaks.Length > 0)
             note = (note == null ? "" : note + " ") +
                 "GPS was paused or lost for part of this route. That part isn't drawn or counted.";
 
+        var unfair = await CheckFairPlayAsync(activity, points, onlyRide);
+
         // Resolved before the shared lock: a slow lookup must not block other users.
         bool tooManyGaps = breaks.Length > _cfg.MaxRouteGaps;
-        bool canClaim = !tooManyGaps && activity.DistanceMeters >= _cfg.MinClaimDistanceMeters;
+        bool canClaim = !tooManyGaps && unfair == null && activity.DistanceMeters >= _cfg.MinClaimDistanceMeters;
         var plan = canClaim ? await _territories.PlanClaimAsync(userId, points, breaks) : null;
 
         await _db.LockTerritoryClaimsAsync();
@@ -226,8 +235,10 @@ public class ActivityService : IActivityService
             ? "No usable walking route was recorded. This activity earned no points or territory."
             : tooManyGaps
             ? "GPS was lost too many times to measure this route."
-            : CheckSpeed(points, activity.DistanceMeters, activity.DurationSeconds)
+            : (unfair == null ? CheckSpeed(points, activity.DistanceMeters, activity.DurationSeconds) : null)
                 ?? await CheckRecordingTimeAsync(activity, points, now);
+        if (reject == null && unfair is { } problem)
+            (activity.RejectCode, reject) = problem;
         if (reject != null)
         {
             activity.Status = ActivityStatus.Rejected;
@@ -247,7 +258,7 @@ public class ActivityService : IActivityService
         TerritoryResult? territory = null;
         if (plan != null)
         {
-            territory = await _territories.ProcessLoopAsync(activity, points, plan);
+            territory = await _territories.ProcessLoopAsync(activity, points, plan, utcOffsetMinutes);
             if (territory != null)
                 earned += territory.BonusPoints;
         }
@@ -305,7 +316,7 @@ public class ActivityService : IActivityService
         limit = limit <= 0 ? 50 : Math.Min(limit, 100);
 
         var activities = await _db.Activities
-            .Where(a => a.UserId == userId && a.Status == ActivityStatus.Completed)
+            .Where(a => a.UserId == userId && (a.Status == ActivityStatus.Completed || a.RejectCode != null))
             .OrderByDescending(a => a.EndTime ?? a.StartTime)
             .Take(limit)
             .Select(a => new
@@ -319,7 +330,9 @@ public class ActivityService : IActivityService
                 a.StartTime,
                 a.EndTime,
                 a.RouteLine,
-                a.RouteBreaks
+                a.RouteBreaks,
+                a.RejectCode,
+                a.RejectReason
             })
             .ToListAsync();
 
@@ -335,7 +348,9 @@ public class ActivityService : IActivityService
             a.RouteLine?.Coordinates
                 .Select(c => new[] { c.X, c.Y })
                 .ToList() ?? new List<double[]>(),
-            a.RouteBreaks))
+            a.RouteBreaks,
+            a.RejectCode,
+            a.RejectReason))
             .ToList();
     }
 
@@ -385,6 +400,24 @@ public class ActivityService : IActivityService
                    $"of {_cfg.MaxSpeedMps:F0} m/s. Only walking and running count.";
 
         return null;
+    }
+
+    // Saved, but worth nothing: only a ride, or not a real phone's movement.
+    private async Task<(string Code, string Reason)?> CheckFairPlayAsync(
+        Activity activity, IReadOnlyList<ActivityPoint> points, bool onlyRide)
+    {
+        if (points.Count < 2 || IsPermittedMock(points)) return null;
+        if (onlyRide)
+            return ("fast", $"You moved at about {activity.DistanceMeters / Math.Max(1, activity.DurationSeconds) * 3.6:F0} km/h. Only walking and running can win land.");
+
+        if (!_cfg.CheckFakeGps) return null;
+        var json = (await _db.ActivityRawTracks.FindAsync(activity.Id))?.ReadingsJson;
+        var readings = json != null
+            ? JsonSerializer.Deserialize<List<double?[]>>(json) ?? []
+            : points.Select(p => new double?[] { (p.RecordedAt - DateTime.UnixEpoch).TotalMilliseconds, p.Latitude, p.Longitude, p.Accuracy }).ToList();
+        return FairPlay.LooksGenerated(readings)
+            ? ("gps", "The location did not move the way a phone does on a walk. If you use an app that changes your location, turn it off.")
+            : null;
     }
 
     // Nobody records two activities at once, so an overlapping recording is the
@@ -452,5 +485,5 @@ public class ActivityService : IActivityService
         new(a.Id, a.DistanceMeters, a.DurationSeconds, a.IsClosedRoute, earned,
             a.Status.ToString(), territory, streak, a.RejectReason, note,
             a.RouteLine?.Coordinates.Select(c => new[] { c.X, c.Y }).ToList(), isReplay,
-            RouteBreaks: a.RouteBreaks);
+            RouteBreaks: a.RouteBreaks, RejectCode: a.RejectCode);
 }

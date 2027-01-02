@@ -15,6 +15,8 @@ public static class RateLimits
     public const string Social = "social";         // per user: friend requests, names, notification choices
     public const string Invites = "invites";       // per client IP: guessing invite links
 
+    public const string Errors = "errors";         // per client IP: reports from a broken app
+
     public static IServiceCollection AddApiRateLimits(
         this IServiceCollection services, IConfiguration configuration)
     {
@@ -23,6 +25,8 @@ public static class RateLimits
 
         int socialLimit = configuration.GetValue("RateLimits:SocialPerMinute", 40);
         int inviteLimit = configuration.GetValue("RateLimits:InvitesPerMinute", 30);
+
+        int errorLimit = configuration.GetValue("RateLimits:ErrorsPerMinute", 10);
 
         return services.AddRateLimiter(options =>
         {
@@ -38,6 +42,7 @@ public static class RateLimits
             options.AddPolicy(Auth, http => PerMinute(ClientIp(http), authLimit));
             options.AddPolicy(Activities, http => PerMinute(UserOrIp(http), activityLimit));
             options.AddPolicy(Social, http => PerMinute(UserOrIp(http), socialLimit));
+            options.AddPolicy(Errors, http => PerMinute(ClientIp(http), errorLimit));
             options.AddPolicy(Invites, http => PerMinute(ClientIp(http), inviteLimit));
         });
     }

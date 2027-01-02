@@ -59,7 +59,7 @@
 @media (min-width: 1000px) { .home2-map { box-shadow: var(--raise); } }
 
 .rows, .home-activity-list { display: grid; gap: 10px; }
-.rows > li, .home-activity-list > li, .recording-guide {
+.rows > li, .home-activity-list > li {
   background: var(--card); border-radius: 20px; box-shadow: var(--raise); min-width: 0;
   transition: transform .18s ease, box-shadow .18s ease;
 }
@@ -69,16 +69,12 @@
 .base-row { padding-right: 12px; }
 .base-row .row-button { padding-right: 0; }
 .base-history { padding: 0 16px 16px; }
-.recording-guide { padding: 16px; border-bottom: 0; }
-.recording-guide + .recording-guide { margin-top: 10px; }
 
 button:where(:not([class]), .danger, .start-recording, .finish-recording, .grow:not(.secondary)) {
   background-image: linear-gradient(rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, .1));
 }
 button { transition: transform .12s ease, background-color .15s ease, box-shadow .15s ease; }
 button:active:not(:disabled, .row-button, .sheet-handle, .nearby-base, .home-text-button), a.icon-button:active { transform: translateY(1.5px) scale(.97); }
-.activity-choices button { background-image: linear-gradient(rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, .14)); }
-.activity-choices .run { background-image: linear-gradient(rgba(255, 255, 255, .07), rgba(255, 255, 255, 0) 60%); }
 .rows > li:active:has(a, button.row-button:active), .home-activity-list > li:active { transform: scale(.985); }
 
 .podium .initial, .profile-avatar { box-shadow: inset 0 2px 2px rgba(255, 255, 255, .5), inset 0 -5px 9px rgba(0, 0, 0, .15), 0 6px 14px rgba(60, 40, 15, .24); }
@@ -98,7 +94,7 @@ input:focus, select:focus, textarea:focus { box-shadow: var(--sink), 0 0 0 3px v
 }
 @media (hover: hover) {
   .rows > li:hover:not(:active):has(a, button.row-button), .home-activity-list > li:hover:not(:active) { transform: translateY(-3px); box-shadow: var(--raise-high); }
-  :is(.target-go, .activity-choices, .dialog-actions, .auth-form) > button:hover:not(:active, :disabled) { transform: translateY(-2px); }
+  :is(.target-go, .dialog-actions, .auth-form) > button:hover:not(:active, :disabled) { transform: translateY(-2px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .rows > li, .home-activity-list > li, button, a.icon-button { transform: none !important; transition: none; }
@@ -120,7 +116,6 @@ button.icon-button, a.icon-button { padding: 10px; }
 button.secondary:hover, button.ghost:hover, a.ghost:hover { background: var(--glass-btn-hover); }
 .dialog-actions button, .track-actions button, .auth-form > button { border-radius: 999px; }
 .track-more .discard-button { padding-left: 16px; }
-.activity-choices button { border-radius: 30px; box-shadow: var(--glass-tint-rim); }
 .emoji-opt { background: var(--glass-btn); border-color: transparent; border-radius: 50%; box-shadow: var(--glass-btn-rim); }
 .color-opt { box-shadow: var(--glass-tint-rim); }
 .tabs, .theme-seg { border-radius: 999px; background: var(--glass-btn); }

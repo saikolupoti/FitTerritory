@@ -6,6 +6,8 @@ import { api } from './api';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 import Home from './pages/Home.jsx';
+import Forgot from './pages/Forgot.jsx';
+import Deleted from './pages/Deleted.jsx';
 import Invited from './pages/Invited.jsx';
 import Settings from './pages/Settings.jsx';
 import Moments from './components/Moments.jsx';
@@ -97,7 +99,7 @@ function Shell({ children }) {
         </div>
       </header>
 
-      <div className="content">{children}</div>
+      <div className="content"><LoadGuard key={pathname}>{children}</LoadGuard></div>
       {pathname === '/' && <Moments key={user.userId} user={user} alerts={alerts} onRead={poll} />}
 
       <nav className="bottomnav" ref={menuRef} aria-label="Main navigation" data-tab={TABS[pathname] ?? 'none'} style={{ '--tab': TABS[pathname] ?? 2 }}>
@@ -137,6 +139,8 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
+      <Route path="/forgot" element={<Forgot />} />
+      <Route path="/deleted" element={<Deleted />} />
       <Route path="/j/:code" element={<Invited />} />
 
       <Route path="/" element={<RequireAuth><Shell><Home key={user?.userId} /></Shell></RequireAuth>} />

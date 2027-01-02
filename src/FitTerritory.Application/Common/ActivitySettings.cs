@@ -25,11 +25,17 @@ public class ActivitySettings
     // of a route and trim any vehicle travel (e.g. the user forgot to stop the timer
     // and rode home). VehicleSpeedMps is the sustained ceiling; SpeedWindowSeconds
     // is the rolling window used so a single GPS spike or a short downhill sprint
-    // is forgiven. ~6.5 m/s ≈ 23 km/h — just above elite running.
-    public double VehicleSpeedMps { get; set; } = 6.5;
+    // is forgiven. 20 km/h: fast runners reach 15 to 18.
+    public double VehicleSpeedMps { get; set; } = 20 / 3.6;
     public double SpeedWindowSeconds { get; set; } = 25;
 
-    // A fast stretch at least this long is a ride, even if the user walks afterwards.
+    // With less walking or running than this left beside a ride, it was only a ride and earns nothing.
+    public double MinFootMeters { get; set; } = 100;
+
+    // Refuse recordings that only an app that fakes the location can make.
+    public bool CheckFakeGps { get; set; } = true;
+
+    // A fast stretch longer than this is a ride, even if the user walks afterwards.
     public double VehicleMinSeconds { get; set; } = 60;
 
     // Server-side GPS cleaning: drop readings whose reported accuracy is worse

@@ -15,7 +15,7 @@ import WinStage from './WinStage';
 // A new claim was confirmed just now, so it is time to celebrate.
 export const isWin = (result) => result?.status !== 'Rejected' && !result?.isReplay && !!result?.territory;
 
-export default function ActivityResult({ result, coords, activityType, stage, onClose, onAnother }) {
+export default function ActivityResult({ result, coords, stage, onClose, onAnother }) {
   const nav = useNavigate();
   const { user } = useAuth();
   const [sharing, setSharing] = useState(false);
@@ -23,7 +23,6 @@ export default function ActivityResult({ result, coords, activityType, stage, on
   const outcome = territoryOutcome(result);
   const counted = result.status !== 'Rejected';
   const win = isWin(result);
-  const kind = activityType === 1 ? 'Run' : 'Walk';
   const land = result.territory;
   function closeWin() {
     wonLand();
@@ -36,7 +35,7 @@ export default function ActivityResult({ result, coords, activityType, stage, on
 
   return <>
     {win ? <WinStage result={result} coords={coords} stage={stage} onClose={closeWin} onShare={() => setSharing(true)} />
-    : <Modal title={counted ? 'Activity saved' : 'Activity result'} onClose={onClose} className="activity-result">
+    : <Modal title={counted || result.rejectCode ? 'Activity saved' : 'Activity result'} onClose={onClose} className="activity-result">
       <div className={`outcome-symbol ${counted ? '' : 'outcome-warning'}`}>
         <Icon name={outcome.icon} size={28} />
       </div>
@@ -62,21 +61,22 @@ export default function ActivityResult({ result, coords, activityType, stage, on
           <span>{Math.round(result.territory.areaSqM).toLocaleString()} m² when it was saved. It may have changed since.</span>
         </div>
       </div>}
+      {result.rejectCode && <p className="notice">{result.rejectReason}</p>}
       {result.note && result.note !== outcome.description && <p className="notice">{result.note}</p>}
       {counted && !result.isReplay && (result.isClosedRoute || result.streakCount > 1) && <p className="route-context">
         {[result.isClosedRoute && 'Loop bonus included.', result.streakCount > 1 && `${result.streakCount} days in a row.`].filter(Boolean).join(' ')}
       </p>}
       <div className="dialog-actions">
-        {counted && <button className="secondary" onClick={() => nav('/bases', { state: { tab: result.territory ? 'bases' : 'walks' } })}>
+        {(counted || result.rejectCode) && <button className="secondary" onClick={() => nav('/bases', { state: { tab: result.territory ? 'bases' : 'walks' } })}>
           {result.territory ? 'My bases' : 'View activity'}
         </button>}
         {counted && coords.length >= 2
           ? <button onClick={() => setSharing(true)}><Icon name="share" size={18} /> Share</button>
-          : <button onClick={onAnother}>Another activity <Icon name="arrow-right" size={18} /></button>}
+          : <button onClick={onAnother}>Start again <Icon name="arrow-right" size={18} /></button>}
       </div>
     </Modal>}
     {sharing && <ShareCard activity={result} onClose={() => setSharing(false)}
-      title={win && result.territory.action !== 'Defended' ? 'I claimed new ground' : `${kind} done`}
+      title={win && result.territory.action !== 'Defended' ? 'I claimed new ground' : 'Activity done'}
       video={win && land.action !== 'Defended' ? { title: `${isUnnamed(land.territoryName) ? 'This land' : land.territoryName} is mine!`, area: land.areaSqM } : null}
       extra={result.isReplay ? null : { value: `+${result.pointsEarned}`, label: 'points' }} />}
   </>;

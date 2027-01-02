@@ -29,6 +29,9 @@ const DEFAULTS = {
   accuracyScale: 0.7, // reported accuracy is a radius; the filter needs per-axis error
   walkAgility: 0.25, // how sharply speed can change (m²/s³); higher follows corners
   runAgility: 2.4,
+  walkPace: 1.9, // m/s: up to here people walk...
+  runPace: 2.5, // ...and from here they run; in between is a bit of both
+  paceWindowMs: 10000, // look this far each side to tell which
   liveDrift: 3, // m/s: how quickly the live position may follow new readings
   stillWindowMs: 15000, // look this far each side when deciding someone stands still
   stillSpeed: 0.4, // m/s: phone-measured speed below this supports "standing still"
@@ -137,9 +140,9 @@ function plane(origin) {
 }
 
 // Kalman filter over position and speed. Both axes share one 2x2 uncertainty [a b; b d].
-function createMotionFilter(agility, cfg) {
+function createMotionFilter(cfg) {
   let state = null;
-  return (p) => {
+  return (p, agility) => {
     const noise = Math.max(1, p.accuracy * cfg.accuracyScale) ** 2;
     if (!state) {
       state = { t: p.t, x: p.x, y: p.y, vx: 0, vy: 0, a: noise, b: 0, d: 4 };
@@ -181,9 +184,9 @@ function createLiveFilter(cfg) {
 }
 
 // Run the filter forwards, then backwards (Rauch-Tung-Striebel), so corners are not late.
-function smooth(points, agility, cfg) {
-  const step = createMotionFilter(agility, cfg);
-  const states = points.map((p) => step(p));
+function smooth(points, agilityAt, cfg) {
+  const step = createMotionFilter(cfg);
+  const states = points.map((p, i) => step(p, agilityAt(i)));
   const out = new Array(points.length);
   let next = states[states.length - 1];
   out[out.length - 1] = next;
@@ -201,6 +204,23 @@ function smooth(points, agility, cfg) {
     out[i] = next;
   }
   return out;
+}
+
+// People walk and run in one activity. A walk needs strong smoothing, or GPS noise makes it zigzag; a
+// run needs less, or its corners are cut. So measure the pace around each point and follow it.
+function agilityByPace(points, cfg) {
+  const track = smooth(points, () => cfg.walkAgility, cfg);
+  const metres = [0];
+  for (let i = 1; i < track.length; i++) metres.push(metres[i - 1] + Math.hypot(track[i].x - track[i - 1].x, track[i].y - track[i - 1].y));
+  let from = 0, to = 0;
+  return points.map((p) => {
+    while (points[from].t < p.t - cfg.paceWindowMs) from++;
+    while (to < points.length - 1 && points[to + 1].t <= p.t + cfg.paceWindowMs) to++;
+    const seconds = (points[to].t - points[from].t) / 1000;
+    const pace = seconds > 0 ? (metres[to] - metres[from]) / seconds : 0;
+    const running = Math.min(1, Math.max(0, (pace - cfg.walkPace) / (cfg.runPace - cfg.walkPace)));
+    return cfg.walkAgility * (cfg.runAgility / cfg.walkAgility) ** running;
+  });
 }
 
 // Live tracker. Feed it raw readings; it returns a point to add to the route
@@ -260,7 +280,8 @@ export function cleanRoute(readings, opts = {}) {
     if (!part.length) continue;
     const map = plane(part[0]);
     const flat = part.map(map.to);
-    const track = smooth(flat, cfg.running ? cfg.runAgility : cfg.walkAgility, cfg);
+    const agility = agilityByPace(flat, cfg);
+    const track = smooth(flat, (i) => agility[i], cfg);
 
     let from = 0, to = 0, kept = null;
     flat.forEach((p, i) => {

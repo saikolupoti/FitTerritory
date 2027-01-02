@@ -6,6 +6,7 @@ import { forgetDevice } from '../push';
 import { useTheme } from '../theme.jsx';
 import Icon from '../components/Icon.jsx';
 import Modal from '../components/Modal.jsx';
+import DeleteAccount from '../components/DeleteAccount.jsx';
 import Guide from '../components/Guide.jsx';
 import { SkeletonBlock } from '../components/Skeleton.jsx';
 
@@ -43,6 +44,7 @@ export default function Profile() {
   const [reload, setReload] = useState(0);
   const [guide, setGuide] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const nav = useNavigate();
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -236,8 +238,10 @@ export default function Profile() {
       </section>
 
       <button className="secondary" onClick={() => setGuide(true)}><Icon name="info" /> How it works</button>
-      {guide && <Guide onClose={() => setGuide(false)} onStart={() => nav('/record', { state: { activityType: 0 } })} />}
+      {guide && <Guide onClose={() => setGuide(false)} onStart={() => nav('/record')} />}
       <button className="secondary profile-logout" onClick={leave} disabled={leaving}><Icon name="logout" /> Log out</button>
+      <button className="text-button delete-link" onClick={() => setDeleting(true)}><Icon name="trash" size={18} /> Delete my account</button>
+      {deleting && <DeleteAccount onClose={() => setDeleting(false)} />}
 
       {editing && (
         <Modal title="Edit profile" onClose={closeEditor}>

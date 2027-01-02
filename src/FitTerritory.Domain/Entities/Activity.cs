@@ -25,6 +25,9 @@ public class Activity
 
     public bool IsClosedRoute { get; set; }
     public string? RejectReason { get; set; }
+
+    // "fast" or "gps": kept in the player's list, but it earned nothing (see FairPlay).
+    public string? RejectCode { get; set; }
     public string? CompletionReceiptJson { get; set; }
 
     public User? User { get; set; }

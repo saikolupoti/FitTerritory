@@ -45,6 +45,41 @@ public class RuleTests
     }
 
     [Theory]
+    [InlineData(15, 1800, 0, 0)]   // a good runner
+    [InlineData(19.5, 1800, 0, 0)] // a champion
+    [InlineData(15, 900, 24, 40)]  // a runner who sprints in the middle
+    [InlineData(5, 900, 22, 60)]   // a minute and no more
+    public void Fast_runners_keep_everything(double kmh, int seconds, double sprintKmh, int sprintSeconds)
+    {
+        var route = Route((seconds, kmh / 3.6), (sprintSeconds, sprintKmh / 3.6), (seconds, kmh / 3.6));
+        Assert.Equal(0, Trim(route).Trimmed);
+        Assert.Equal(0, Trim(Route((seconds, kmh / 3.6), (sprintSeconds, sprintKmh / 3.6))).Trimmed); // sprint finish
+    }
+
+    [Fact]
+    public void A_slow_ride_is_cut_without_touching_the_walk()
+    {
+        var (kept, trimmed) = Trim(Route((600, 1.4), (300, 21 / 3.6)));
+        Assert.InRange(kept, 838, 842);
+        Assert.InRange(trimmed, 1745, 1755);
+    }
+
+    // GPS wanders, so a fast runner's measured speed goes up and down.
+    [Fact]
+    public void Noisy_gps_does_not_turn_a_fast_runner_into_a_rider()
+    {
+        for (int seed = 0; seed < 60; seed++)
+        {
+            var random = new Random(seed);
+            double wander = 0;
+            double Noise() => Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Cos(2 * Math.PI * random.NextDouble());
+            var points = Route((1800, 17 / 3.6));
+            foreach (var p in points) p.Longitude += wander = 0.95 * wander + 1.5 * Noise(); // about 5 m off
+            Assert.Equal(0, Trim(points).Trimmed);
+        }
+    }
+
+    [Theory]
     [InlineData(600, 0)]     // walk, then ride home
     [InlineData(0, 1800)]    // ride, then walk
     [InlineData(600, 1800)]  // walk, ride, walk
@@ -52,7 +87,7 @@ public class RuleTests
     {
         var (kept, trimmed) = Trim(Route((before, 1.2), (200, 10), (after, 1.2)));
         double longestWalk = Math.Max(before, after) * 1.2;
-        Assert.InRange(kept, longestWalk - 40, longestWalk);
+        Assert.InRange(kept, longestWalk - 2, longestWalk + 1);
         Assert.True(trimmed >= 2000);
     }
 

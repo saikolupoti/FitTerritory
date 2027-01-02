@@ -112,3 +112,10 @@ test('a short dropout and a pause on the spot do not split the route', () => {
   const pause = [...walk(100), ...walk(100, { from: 140, at: START + 700_000 })];
   for (const readings of [dropout, pause]) assert.deepEqual(findBreaks(cleanRoute(readings)), []);
 });
+
+test('walking and running in one recording both keep their length', () => {
+  const readings = [...walk(300), ...walk(300, { speed: 3.3, from: 420, at: START + 300_000 }),
+    ...walk(300, { from: 1410, at: START + 600_000 })]; // 420 + 990 + 420 m
+  const meters = routeMeters(cleanRoute(readings));
+  assert.ok(Math.abs(meters - 1830) < 75, `${meters} m`);
+});

@@ -17,7 +17,7 @@ public interface ITerritoryService
     // Create, extend, share or capture territory from a completed valid route.
     // The caller must hold the shared territory lock.
     Task<TerritoryResult?> ProcessLoopAsync(
-        Activity activity, IReadOnlyList<ActivityPoint> points, ClaimPlan plan);
+        Activity activity, IReadOnlyList<ActivityPoint> points, ClaimPlan plan, int utcOffsetMinutes = 0);
 
     Task<IReadOnlyList<TerritorySummary>> GetMineAsync(Guid userId);
     Task<IReadOnlyList<TerritorySummary>> GetNearbyAsync(double lat, double lng, double radiusMeters);

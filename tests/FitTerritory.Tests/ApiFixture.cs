@@ -26,6 +26,11 @@ public sealed class DatabaseFactAttribute : FactAttribute
     }
 }
 
+public sealed class DatabaseTheoryAttribute : TheoryAttribute
+{
+    public DatabaseTheoryAttribute() => Skip = new DatabaseFactAttribute().Skip;
+}
+
 public class ApiFactory : WebApplicationFactory<Program>
 {
     protected virtual Dictionary<string, string> Settings => new();
@@ -37,16 +42,19 @@ public class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("RateLimits:AuthPerMinute", "10000");
         builder.UseSetting("Territory:SharedWindowSeconds", "-1"); // capture immediately
         builder.UseSetting("Territory:HiddenRadiusMeters", "0"); // simple shapes; see PrivacyTests
+        builder.UseSetting("Activity:CheckFakeGps", "false"); // test walks are perfectly regular
         foreach (var (key, value) in Settings) builder.UseSetting(key, value);
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IReverseGeocoder>();
             services.AddSingleton<IReverseGeocoder>(new FakeGeocoder());
             services.AddHttpClient<WebPushClient>().ConfigurePrimaryHttpMessageHandler(() => Pushes);
+            services.AddHttpClient<MailClient>().ConfigurePrimaryHttpMessageHandler(() => Mails);
         });
     }
 
     public FakePushService Pushes { get; } = new();
+    public FakeMailService Mails { get; } = new();
 
     private sealed class FakeGeocoder : IReverseGeocoder
     {
@@ -75,6 +83,21 @@ public class ApiFactory : WebApplicationFactory<Program>
     }
 }
 
+// Stands in for the email service: nothing leaves the computer.
+public sealed class FakeMailService : HttpMessageHandler
+{
+    public System.Collections.Concurrent.ConcurrentQueue<JsonElement> Received { get; } = new();
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        Assert.Equal("test-key", request.Headers.GetValues("api-key").Single());
+        Received.Enqueue(await request.Content!.ReadFromJsonAsync<JsonElement>(ct));
+        return new HttpResponseMessage(System.Net.HttpStatusCode.Created);
+    }
+
+    protected override void Dispose(bool disposing) { }
+}
+
 // Stands in for the browsers' push services: nothing leaves the computer.
 public sealed class FakePushService : HttpMessageHandler
 {
@@ -95,10 +118,10 @@ public sealed record Player(HttpClient Http, string Name, Guid Id)
     public async Task<JsonElement> GetAsync(string path) =>
         await Http.GetFromJsonAsync<JsonElement>(path);
 
-    public async Task<Guid> UploadAsync(IEnumerable<object> points, object? rawTrack = null)
+    public async Task<Guid> UploadAsync(IEnumerable<object> points, object? rawTrack = null, int type = 0)
     {
         var start = await Http.PostAsJsonAsync("/api/activities/start",
-            new { activityType = 0, clientActivityId = Guid.NewGuid() });
+            new { activityType = type, clientActivityId = Guid.NewGuid() });
         start.EnsureSuccessStatusCode();
         var id = (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("activityId").GetGuid();
         var upload = await Http.PutAsJsonAsync($"/api/activities/{id}/points", new { points, rawTrack });
@@ -123,9 +146,11 @@ public sealed class Place
     private readonly double _lat = Random.Shared.NextDouble() * 80 - 40;
     private readonly double _lng = Random.Shared.NextDouble() * 340 - 170;
 
-    public IEnumerable<object> Walk(DateTime start, params (double X, double Y)[] corners)
+    public IEnumerable<object> Walk(DateTime start, params (double X, double Y)[] corners) => Move(1.4, start, corners);
+
+    public IEnumerable<object> Move(double speed, DateTime start, params (double X, double Y)[] corners)
     {
-        const double speed = 1.4, step = 7;
+        const double step = 7;
         double t = 0;
         var points = new List<object> { Point(corners[0], start) };
         for (int i = 1; i < corners.Length; i++)

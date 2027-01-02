@@ -110,7 +110,7 @@ public class AuthService : IAuthService
         return string.IsNullOrEmpty(city) ? null : city;
     }
 
-    private static void ValidatePassword(string password)
+    internal static void ValidatePassword(string password)
     {
         if (password.Length < 8)
             throw new AppException("Password must be at least 8 characters.");

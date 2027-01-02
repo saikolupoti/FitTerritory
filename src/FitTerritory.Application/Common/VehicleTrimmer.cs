@@ -69,15 +69,29 @@ public static class VehicleTrimmer
                 fast.Add((start, i, gap));
         }
 
-        // Keep only sustained rides, or a fast stretch that dominates the rest
-        // of the route (a short ride at the very end).
-        return fast.Where(f =>
+        // Keep only sustained rides, or a shorter stretch that is far too fast for a sprint and after
+        // which nobody walked (getting into a car, then stopping the recording).
+        return fast.Where(f => !f.OnlyGaps).Select(f => Shrink(f.Start, f.End)).Where(f =>
         {
-            if (f.OnlyGaps) return false;
-            if (Seconds(f.Start, f.End) >= cfg.VehicleMinSeconds) return true;
-            double rest = Seconds(f.Start, n - 1);
-            return rest > 0 && (along[n - 1] - along[f.Start]) / rest > cfg.VehicleSpeedMps * 0.6;
-        }).Select(f => (f.Start, f.End)).ToList();
+            double seconds = Seconds(f.Start, f.End);
+            if (seconds > cfg.VehicleMinSeconds) return true;
+            return seconds >= 20 && Speed(f.Start, f.End) > cfg.MaxSpeedMps
+                && Speed(f.Start, n - 1) > cfg.VehicleSpeedMps * 0.6;
+        }).ToList();
+
+        // The window also caught slower walking at both ends. Only the fast part is a ride.
+        (int Start, int End) Shrink(int from, int to)
+        {
+            while (from < to && Speed(from, from + 1) <= cfg.VehicleSpeedMps) from++;
+            while (to > from && Speed(to - 1, to) <= cfg.VehicleSpeedMps) to--;
+            return (from, to);
+        }
+
+        double Speed(int from, int to)
+        {
+            double seconds = Seconds(from, to);
+            return seconds > 0 ? (along[to] - along[from]) / seconds : 0;
+        }
 
         double Seconds(int from, int to) =>
             (points[to].RecordedAt - points[from].RecordedAt).TotalSeconds;

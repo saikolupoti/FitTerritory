@@ -48,6 +48,10 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                     b.Property<bool>("IsClosedRoute")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("RejectCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
                     b.Property<string>("RejectReason")
                         .HasColumnType("text");
 
@@ -232,6 +236,33 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                     b.ToTable("Notifications");
                 });
 
+            modelBuilder.Entity("FitTerritory.Domain.Entities.PasswordReset", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("SentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("SentToday")
+                        .HasColumnType("integer");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("PasswordResets");
+                });
+
             modelBuilder.Entity("FitTerritory.Domain.Entities.PushKey", b =>
                 {
                     b.Property<int>("Id")
@@ -338,6 +369,9 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                     b.Property<string>("LastBaseName")
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
+
+                    b.Property<DateTime?>("LastBonusAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid?>("LastTerritoryId")
                         .HasColumnType("uuid");
@@ -449,6 +483,9 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                         .HasColumnType("integer");
 
                     b.Property<int>("StreakCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TokenVersion")
                         .HasColumnType("integer");
 
                     b.Property<int>("TotalPoints")
@@ -577,6 +614,15 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("FitTerritory.Domain.Entities.PasswordReset", b =>
+                {
+                    b.HasOne("FitTerritory.Domain.Entities.User", null)
+                        .WithOne()
+                        .HasForeignKey("FitTerritory.Domain.Entities.PasswordReset", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("FitTerritory.Domain.Entities.PushSettings", b =>

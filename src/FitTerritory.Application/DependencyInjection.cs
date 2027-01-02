@@ -21,6 +21,10 @@ public static class DependencyInjection
         services.AddScoped<IFriendService, FriendService>();
         services.AddScoped<PushService>();
         services.AddSingleton<PushQueue>();
+        services.AddScoped<IAccountService, AccountService>();
+        services.AddSingleton<SessionGuard>();
+        services.AddSingleton<MailQueue>();
+        services.AddSingleton<ErrorReporter>();
         return services;
     }
 }
