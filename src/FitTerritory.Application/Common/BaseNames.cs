@@ -27,6 +27,7 @@ public static class BaseNames
             throw new AppException("Give your land a name of at least 2 letters.");
         if (length > MaxLength)
             throw new AppException($"The name is too long (max {MaxLength}).");
+        NameFilter.Check(name);
         return name;
     }
 }

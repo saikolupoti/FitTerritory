@@ -106,9 +106,13 @@ public class GeoService : IGeoService
         BuildTrackTerritories(points, corridorRadiusMeters, breaks).FirstOrDefault();
 
     public IReadOnlyList<Polygon> BuildTrackTerritories(
-        IReadOnlyList<ActivityPoint> points, double corridorRadiusMeters, IReadOnlyList<int>? breaks = null)
+        IReadOnlyList<ActivityPoint> points, double corridorRadiusMeters, IReadOnlyList<int>? breaks = null) =>
+        BuildTrackLand(points, corridorRadiusMeters, breaks).Areas;
+
+    public TrackLand BuildTrackLand(IReadOnlyList<ActivityPoint> points, double corridorRadiusMeters,
+        IReadOnlyList<int>? breaks = null, bool closeEnds = true)
     {
-        if (points.Count == 0) return Array.Empty<Polygon>();
+        if (points.Count == 0) return new TrackLand(Array.Empty<Polygon>(), Array.Empty<Polygon>());
         if (corridorRadiusMeters <= 0) corridorRadiusMeters = 15.0;
 
         // Convert the metric corridor radius to degrees (~111.32 km per degree).
@@ -128,23 +132,34 @@ public class GeoService : IGeoService
             if (corridor is { IsEmpty: false }) parts.Add(corridor);
         }
 
-        // 2) Fill the enclosed interior when the walk actually loops back. A short
-        // GPS dropout is forgiven; a loop that was mostly not recorded is not filled.
+        // 2) A walk that loops back does not have to meet its own start exactly. A thin line joins the
+        // ends, and any short GPS dropout; a loop that was mostly not recorded is not joined.
         bool mostlyRecorded = breaks.Count == 0 ||
             TotalDistanceMeters(points, breaks) >= 0.9 * TotalDistanceMeters(points);
-        if (points.Count >= 3 && mostlyRecorded)
-        {
-            double closureGap = Haversine(
+        if (closeEnds && points.Count >= 3 && mostlyRecorded && Haversine(
                 points[0].Latitude, points[0].Longitude,
-                points[^1].Latitude, points[^1].Longitude);
-            if (closureGap <= LoopClosureMeters)
-            {
-                var loop = BuildTerritoryPolygon(points);
-                if (loop is { IsEmpty: false }) parts.Add(loop);
-            }
+                points[^1].Latitude, points[^1].Longitude) <= LoopClosureMeters)
+        {
+            Join(points[^1], points[0]);
+            foreach (int i in breaks)
+                if (i > 0 && i < points.Count) Join(points[i - 1], points[i]);
         }
 
-        return UnionParts(parts);
+        // 3) Fill every space the ribbon encloses: one loop, a figure of 8, or a loop on the way.
+        var loops = new List<Polygon>();
+        var filled = new List<Geometry>();
+        foreach (var ground in UnionParts(parts))
+        {
+            loops.AddRange(ground.InteriorRings.Select(hole => Normalize(_factory.CreatePolygon(hole.CoordinateSequence))));
+            filled.Add(Normalize(_factory.CreatePolygon(ground.ExteriorRing.CoordinateSequence)));
+        }
+        return new TrackLand(UnionParts(filled), loops);
+
+        void Join(ActivityPoint a, ActivityPoint b)
+        {
+            var link = _factory.CreateLineString(new[] { new Coordinate(a.Longitude, a.Latitude), new Coordinate(b.Longitude, b.Latitude) });
+            if (link.Length > 0) parts.Add(link.Buffer(0.5 / 111320.0));
+        }
     }
 
     /// <summary>
@@ -260,6 +275,12 @@ public class GeoService : IGeoService
     {
         try { return Polygons(a.Difference(b)); }
         catch { return Polygons(a.Buffer(0).Difference(b.Buffer(0))); }
+    }
+
+    public IReadOnlyList<Polygon> SharedParts(Geometry a, Geometry b)
+    {
+        try { return Polygons(a.Intersection(b)); }
+        catch { return Polygons(a.Buffer(0).Intersection(b.Buffer(0))); }
     }
 
     // Union of many geometries, returning the largest resulting polygon. Null if empty.

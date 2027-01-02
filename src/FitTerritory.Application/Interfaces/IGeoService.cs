@@ -3,6 +3,9 @@ using NetTopologySuite.Geometries;
 
 namespace FitTerritory.Application.Interfaces;
 
+// Ground a walk covers, and the loops (the space inside the walked ribbon) that were filled in it.
+public record TrackLand(IReadOnlyList<Polygon> Areas, IReadOnlyList<Polygon> Loops);
+
 public interface IGeoService
 {
     LineString? BuildLineString(IReadOnlyList<ActivityPoint> points);
@@ -22,6 +25,11 @@ public interface IGeoService
     // The same, but every separate area a route with GPS gaps leaves, largest first.
     IReadOnlyList<Polygon> BuildTrackTerritories(
         IReadOnlyList<ActivityPoint> points, double corridorRadiusMeters, IReadOnlyList<int>? breaks = null);
+
+    // The same with its loops. Every loop along the way is filled, not only one that ends at the start.
+    // `closeEnds`: also join a finish near the start, and short gaps on the way.
+    TrackLand BuildTrackLand(IReadOnlyList<ActivityPoint> points, double corridorRadiusMeters,
+        IReadOnlyList<int>? breaks = null, bool closeEnds = true);
 
     // Turn any walked path (open, out-and-back or loop) into a territory built
     // from fixed hex-grid cells, unioned into a single Polygon (SRID 4326).
@@ -43,6 +51,9 @@ public interface IGeoService
 
     // Every polygon left after a − b, largest first; empty when b covers a.
     IReadOnlyList<Polygon> DifferenceParts(Geometry a, Geometry b);
+
+    // Every polygon that a and b share, largest first.
+    IReadOnlyList<Polygon> SharedParts(Geometry a, Geometry b);
 
     // Union of many geometries as the largest resulting polygon; null if empty.
     Polygon? SafeUnion(IEnumerable<Geometry> geometries);

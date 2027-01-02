@@ -34,8 +34,12 @@ const LOOK = {
   mine: { color: MINE_COLOR, rim: '#a7f3c5' },
   friend: { color: FRIEND_COLOR, rim: '#ffe9a8' },
   rival: { color: RIVAL_COLOR, rim: '#ddd2ff' },
+  // Land that becomes free soon, because its owner has not walked for a long time.
+  mineFading: { color: '#a9d3b6', rim: '#e6f6eb' },
+  friendFading: { color: '#ecdcae', rim: '#fdf6e0' },
+  rivalFading: { color: '#cdc5e2', rim: '#f0ecfa' },
 };
-const kindOf = (item) => (item?.mine ? 'mine' : item?.friend ? 'friend' : 'rival');
+const kindOf = (item) => (item?.mine ? 'mine' : item?.friend ? 'friend' : 'rival') + (item?.fading ? 'Fading' : '');
 const RIM_PIXELS = 2.5;
 const metresPerPixel = (zoom) => 74_700 / 2 ** zoom;
 // A height that looks the same at every zoom: metres for a number of pixels.
@@ -45,7 +49,7 @@ const pixels = (count) => ['interpolate', ['exponential', 0.5], ['zoom'],
 // Each item is { rings, mine, friend, properties }.
 function glassShapes(items, zoom) {
   const piece = (part, kind, coordinates, properties) => ({ type: 'Feature',
-    properties: { ...properties, part, kind, mine: kind === 'mine', friend: kind === 'friend' }, geometry: { type: 'MultiPolygon', coordinates } });
+    properties: { ...properties, part, kind, mine: kind.startsWith('mine'), friend: kind.startsWith('friend') }, geometry: { type: 'MultiPolygon', coordinates } });
   const size = metresPerPixel(zoom);
   return { type: 'FeatureCollection', features: items.flatMap((item) => {
     const { rings, properties } = item, kind = kindOf(item);
@@ -86,7 +90,7 @@ export function glassLand(map, id, items, { height = 1, opacity = 0.66, flat = f
   removeLand(map, id);
   map.addSource(id, { type: 'geojson', tolerance: 0, data: glassShapes(items, zoom) });
   const before = above(map), top = 18 * height;
-  const look = (key) => ['match', ['get', 'kind'], 'mine', LOOK.mine[key], 'friend', LOOK.friend[key], LOOK.rival[key]];
+  const look = (key) => ['match', ['get', 'kind'], ...Object.keys(LOOK).filter((kind) => kind !== 'rival').flatMap((kind) => [kind, LOOK[kind][key]]), LOOK.rival[key]];
   const layer = (name, part, paint) => map.addLayer({ id: name, type: 'fill-extrusion', source: id, filter: ['==', ['get', 'part'], part], paint }, before);
   const smooth = { 'fill-extrusion-opacity-transition': { duration: 1200 } };
   layer(id, 'block', { ...smooth, 'fill-extrusion-color': look('color'), 'fill-extrusion-height': pixels(top), 'fill-extrusion-opacity': opacity });
@@ -96,7 +100,7 @@ export function glassLand(map, id, items, { height = 1, opacity = 0.66, flat = f
 
 const ringsOf = (base) => [base.boundary, ...(base.holes || [])];
 export const glassItems = (bases, userId) => bases.filter((base) => base.boundary?.length >= 4).map((base) => ({
-  rings: ringsOf(base), mine: base.ownerUserId === userId, friend: isFriend(base.ownerUserId),
+  rings: ringsOf(base), mine: base.ownerUserId === userId, friend: isFriend(base.ownerUserId), fading: base.fading,
   properties: { id: base.id, name: base.name, owner: base.ownerUsername || 'Unknown' },
 }));
 

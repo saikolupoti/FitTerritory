@@ -54,6 +54,12 @@ export async function forgetDevice() {
   await device.unsubscribe();
 }
 
+// This phone's address for notifications, if it has one.
+export async function deviceEndpoint() {
+  if (!pushSupported()) return undefined;
+  return (await current().catch(() => null))?.endpoint;
+}
+
 // On opening the app: tell the server this phone and its time zone again, or clean up after
 // somebody else who used this phone.
 export async function syncPush(userId) {

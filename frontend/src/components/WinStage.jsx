@@ -4,7 +4,7 @@ import { api } from '../api';
 import { feel } from '../feel';
 import { isFriend } from '../friends';
 import { useAuth } from '../auth.jsx';
-import { formatDuration, formatPace, winStory } from '../activityPresentation';
+import { formatDuration, formatPace, keptText, winStory } from '../activityPresentation';
 import { cut, labelSpot, sweep, sweepEdge, takenLand } from '../land';
 import { TILT, glassItems, glassLand, landTag, removeLand, showBases } from '../landMap';
 import { setRouteData } from '../mapConfig';
@@ -210,6 +210,7 @@ export default function WinStage({ result, coords, stage, onClose, onShare }) {
           <div><dt>Time</dt><dd>{formatDuration(result.durationSeconds)}</dd></div>
           <div><dt>Pace</dt><dd>{formatPace(result.durationSeconds, result.distanceMeters)} <small>/km</small></dd></div>
         </dl>
+        {keptText(result.territory) && <p className="win-note kept">{keptText(result.territory)}</p>}
         {result.note && <p className="win-note">{result.note}</p>}
         {note && <p className="win-note">{note}</p>}
         <div className="dialog-actions">

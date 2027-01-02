@@ -469,6 +469,9 @@ namespace FitTerritory.Infrastructure.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<DateTime?>("LandFadingSince")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateOnly?>("LastActivityDate")
                         .HasColumnType("date");
 

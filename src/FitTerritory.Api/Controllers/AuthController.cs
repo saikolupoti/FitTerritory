@@ -59,6 +59,12 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Contents() => Ok(await _account.GetContentsAsync(User.GetUserId()));
 
     [Authorize]
+    [HttpPost("password")]
+    [EnableRateLimiting(RateLimits.Auth)]
+    public async Task<IActionResult> ChangePassword(ChangePasswordRequest request)
+        => Ok(await _account.ChangePasswordAsync(User.GetUserId(), request.Current, request.Password, request.Endpoint));
+
+    [Authorize]
     [HttpPost("delete")]
     [EnableRateLimiting(RateLimits.Auth)]
     public async Task<IActionResult> Delete(DeleteAccountRequest request)

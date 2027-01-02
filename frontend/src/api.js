@@ -40,7 +40,7 @@ async function request(path, { method = 'GET', body, auth = true } = {}) {
 
   if (!res.ok) {
     const msg = (data && (data.message || data.error || data.title)) || text || `HTTP ${res.status}`;
-    throw Object.assign(new Error(msg), { fromServer: true });
+    throw Object.assign(new Error(msg), { fromServer: true, status: res.status });
   }
   return data;
 }
@@ -62,6 +62,7 @@ export const api = {
   forgot: (email) => request('/auth/forgot', { method: 'POST', body: { email }, auth: false }),
   checkCode: (email, code) => request('/auth/forgot/check', { method: 'POST', body: { email, code }, auth: false }),
   resetPassword: (email, code, password) => request('/auth/forgot/reset', { method: 'POST', body: { email, code, password }, auth: false }),
+  changePassword: (current, password, endpoint) => request('/auth/password', { method: 'POST', body: { current, password, endpoint } }),
   accountContents: () => request('/auth/contents'),
   deleteAccount: (password) => request('/auth/delete', { method: 'POST', body: { password } }),
   me: () => request(`/auth/me?utcOffsetMinutes=${utcOffsetMinutes()}`),

@@ -123,7 +123,7 @@ public class PushService
             if (Shown(today) == 0 || Shown(today.AddDays(1)) > 0) continue; // over already, or a rest day covers today
             s.StreakRemindedOn = today;
             messages.Add(new PushMessage(s.UserId, PushKind.Streak, $"Keep your {user.StreakCount}-day streak",
-                "A short walk today is enough.", "/"));
+                $"Walk {LocalDay.StreakMeters:0} m today and it goes on.", "/"));
         }
         await _db.SaveChangesAsync(ct);
         return messages;

@@ -28,9 +28,9 @@ public class PrivacyZoneTests
             var zone = Zones().Around(user, new[] { home })[0];
             double Metres(Coordinate c) => geo.Haversine(home.Y, home.X, c.Y, c.X);
 
-            Assert.InRange(zone.Coordinates.Min(Metres), 118, 162);
-            Assert.InRange(zone.Coordinates.Max(Metres), 238, 282);
-            Assert.InRange(Metres(zone.Centroid.Coordinate), 38, 82);
+            Assert.InRange(zone.Coordinates.Min(Metres), 58, 82);
+            Assert.InRange(zone.Coordinates.Max(Metres), 118, 142);
+            Assert.InRange(Metres(zone.Centroid.Coordinate), 18, 42);
             Assert.True(zone.EqualsExact(Zones().Around(user, new[] { home })[0]));
             Assert.False(zone.EqualsExact(Zones("another-secret-that-is-long-enough-1").Around(user, new[] { home })[0]));
             Assert.False(zone.EqualsExact(Zones().Around(Guid.NewGuid(), new[] { home })[0]));

@@ -16,10 +16,19 @@ public class TerritorySettings
 
     // Radius (m) hidden from bases around where an activity starts and ends, usually
     // home (see PrivacyZones). 0 turns it off.
-    public double HiddenRadiusMeters { get; set; } = 200;
+    public double HiddenRadiusMeters { get; set; } = 100;
 
     // One-time trim of bases older than that rule: "off", "preview" or "apply".
     public string TrimOldBases { get; set; } = "off";
+
+    // A loop with more land inside than this (m²) is a giant loop: it wins the free land inside, but
+    // other players keep their bases there, except for the strip that was walked. 2 km² is a round
+    // loop of about 5 km. 0 turns it off.
+    public double GiantLoopSqM { get; set; } = 2_000_000;
+
+    // Days without a saved walk until land starts to fade (its owner is told), and until it is free.
+    public int FadeAfterDays { get; set; } = 45;
+    public int FreeAfterDays { get; set; } = 60;
 
     // Bonus points for creating a new base.
     public int NewBaseBonus { get; set; } = 100;

@@ -176,20 +176,20 @@ public class ActivityService : IActivityService
         // Backstop GPS cleaning (client already smooths, this catches the rest).
         var points = CleanPoints(rawPoints);
 
-        // Anti-cheat: keep the longest walk/run portion and drop vehicle travel
-        // (e.g. the user forgot to stop the timer and biked home). Foot movement —
-        // walk or run, or a mix of both — is kept.
+        // Anti-cheat: keep the walks and runs and drop vehicle travel (e.g. the user forgot
+        // to stop the timer and biked home). Foot movement before and after a ride is kept.
         double trimmedMeters = 0;
+        var rides = Array.Empty<int>(); // where a ride was cut out between two kept parts
         bool onlyRide = false;
         if (!IsPermittedMock(points))
         {
-            var foot = VehicleTrimmer.KeepLongestFootPortion(points, _cfg,
+            var (foot, cuts) = VehicleTrimmer.KeepFoot(points, _cfg,
                 (a, b) => _geo.Haversine(a.Latitude, a.Longitude, b.Latitude, b.Longitude),
                 out trimmedMeters);
             // Nothing worth keeping beside the ride: save it whole, so the player sees what was refused.
-            onlyRide = trimmedMeters > 0 && _geo.TotalDistanceMeters(foot) < _cfg.MinFootMeters;
+            onlyRide = trimmedMeters > 0 && _geo.TotalDistanceMeters(foot, cuts) < _cfg.MinFootMeters;
             if (onlyRide) trimmedMeters = 0;
-            else points = foot;
+            else (points, rides) = (foot, cuts);
         }
 
         // The activity happened when it was recorded, not when it was uploaded.
@@ -203,18 +203,21 @@ public class ActivityService : IActivityService
         activity.RouteLine = _geo.BuildLineString(points);
         var breaks = IsPermittedMock(points) ? Array.Empty<int>() : RouteGaps.Find(points, _cfg,
             (a, b) => _geo.Haversine(a.Latitude, a.Longitude, b.Latitude, b.Longitude));
+        breaks = breaks.Union(rides).Order().ToArray();
         activity.RouteBreaks = breaks.Length > 0 ? breaks : null;
         activity.DistanceMeters = _geo.TotalDistanceMeters(points, breaks);
         activity.DurationSeconds = ComputeDurationSeconds(points, activity.StartTime, activity.EndTime.Value);
+        activity.DurationSeconds -= (int)rides.Sum(i => (points[i].RecordedAt - points[i - 1].RecordedAt).TotalSeconds);
         // Time the user paused is not activity time. A false value only hurts the
         // sender: less time means a higher average speed.
         activity.DurationSeconds -= Math.Clamp(pausedSeconds, 0, Math.Max(0, activity.DurationSeconds - 1));
-        activity.IsClosedRoute = IsClosedLoop(points, activity.DistanceMeters, activity.DurationSeconds);
+        // Riding back to the start does not close a loop.
+        activity.IsClosedRoute = rides.Length == 0 && IsClosedLoop(points, activity.DistanceMeters, activity.DurationSeconds);
 
         string? note = trimmedMeters > 0
-            ? $"Part of this looked like a ride, so we counted only your longest walk or run. {trimmedMeters / 1000.0:F2} km wasn't counted."
+            ? $"Part of this looked like a ride, so {trimmedMeters / 1000.0:F2} km wasn't counted. Your walking and running still counts."
             : null;
-        if (breaks.Length > 0)
+        if (breaks.Length > rides.Length)
             note = (note == null ? "" : note + " ") +
                 "GPS was paused or lost for part of this route. That part isn't drawn or counted.";
 
@@ -222,8 +225,11 @@ public class ActivityService : IActivityService
 
         // Resolved before the shared lock: a slow lookup must not block other users.
         bool tooManyGaps = breaks.Length > _cfg.MaxRouteGaps;
-        bool canClaim = !tooManyGaps && unfair == null && activity.DistanceMeters >= _cfg.MinClaimDistanceMeters;
-        var plan = canClaim ? await _territories.PlanClaimAsync(userId, points, breaks) : null;
+        // A walk kept back for more than a day must not change today's map.
+        bool late = points.Count > 0 && !IsPermittedMock(points) &&
+            now - points[^1].RecordedAt > TimeSpan.FromHours(_cfg.LandWithinHours);
+        bool canClaim = !late && !tooManyGaps && unfair == null && activity.DistanceMeters >= _cfg.MinClaimDistanceMeters;
+        var plan = canClaim ? await _territories.PlanClaimAsync(userId, points, breaks, rides.Length > 0) : null;
 
         await _db.LockTerritoryClaimsAsync();
 
@@ -251,7 +257,7 @@ public class ActivityService : IActivityService
         }
 
         int earned = (int)(activity.DistanceMeters / 1000.0 * 100);
-        if (activity.IsClosedRoute)
+        if (activity.IsClosedRoute && !late)
             earned += _cfg.ClosedRouteBonus;
 
         // Open walks claim a ribbon; genuine loops also fill the enclosed area.
@@ -265,7 +271,9 @@ public class ActivityService : IActivityService
 
         if (territory == null)
         {
-            var reason = !canClaim
+            var reason = late
+                ? $"No territory claimed: this walk arrived more than {_cfg.LandWithinHours:0} hours after it ended, so it earned points for distance only."
+                : !canClaim
                 ? $"No territory claimed: the accepted distance is below the {_cfg.MinClaimDistanceMeters:0.##} m minimum. Open routes count too; a loop is not required."
                 : plan is { HiddenAll: true }
                 ? "No territory claimed: to keep your home private, the area around where you start and finish never becomes a base, and this route stayed inside it. Your distance and points still count."
@@ -273,18 +281,28 @@ public class ActivityService : IActivityService
             note = string.IsNullOrEmpty(note) ? reason : $"{note} {reason}";
         }
 
+        int streak = 0;
         if (user != null)
         {
             user.TotalPoints += earned;
             var day = LocalDay.Of(activity.EndTime.Value, utcOffsetMinutes);
-            (user.StreakCount, user.LastActivityDate, user.LastRestDay) = LocalDay.Advance(
-                user.StreakCount, user.LastActivityDate, user.LastRestDay, day);
+            // Short walks add up: the day counts once they reach the distance together.
+            var (from, to) = (LocalDay.StartUtc(day, utcOffsetMinutes), LocalDay.StartUtc(day.AddDays(1), utcOffsetMinutes));
+            double today = activity.DistanceMeters + await _db.Activities
+                .Where(a => a.UserId == userId && a.Id != activity.Id && a.Status == ActivityStatus.Completed
+                    && a.EndTime >= from && a.EndTime < to)
+                .SumAsync(a => a.DistanceMeters);
+            if (today >= LocalDay.StreakMeters)
+                (user.StreakCount, user.LastActivityDate, user.LastRestDay) = LocalDay.Advance(
+                    user.StreakCount, user.LastActivityDate, user.LastRestDay, day);
             user.BestStreak = Math.Max(user.BestStreak, user.StreakCount);
+            user.LandFadingSince = null;
+            streak = LocalDay.Current(user.StreakCount, user.LastActivityDate, user.LastRestDay, day);
             await _progress.RecordAsync(user, earned, day);
         }
 
         activity.Status = ActivityStatus.Completed;
-        var receipt = Build(activity, earned, territory, user?.StreakCount ?? 0, note);
+        var receipt = Build(activity, earned, territory, streak, note);
         activity.CompletionReceiptJson = JsonSerializer.Serialize(receipt);
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();

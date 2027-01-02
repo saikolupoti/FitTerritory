@@ -57,7 +57,7 @@ function Loaded({ data, isLast, show, onShare }) {
         <span className="grow"><strong>Level {level.number}</strong><LevelBar level={level} />
           <span>{level.points.toLocaleString()} points. {(level.next - level.points).toLocaleString()} more to level {level.number + 1}.</span></span>
       </div>
-      <StreakLine streak={streak} />
+      <StreakLine streak={streak} today={data.thisWeek.days[(new Date().getDay() + 6) % 7]} />
     </section>
 
     <section className="week-card" aria-labelledby="week-title">

@@ -10,7 +10,10 @@ public record TerritoryResult(
     double OverlapPercentage,
     string? PreviousOwnerUsername,
     // Takeover points for this rival were already earned today.
-    bool RepeatRival = false);
+    bool RepeatRival = false,
+    // Whose land stayed inside this giant loop: the largest one's owner, and how many owners.
+    string? KeptOwnerUsername = null,
+    int KeptOwners = 0);
 
 // Summary of a territory for list/detail responses. Center is the polygon centroid.
 public record TerritorySummary(
@@ -28,7 +31,9 @@ public record TerritorySummary(
     // Outer ring of the base polygon as [lng, lat] pairs (SRID 4326) for map rendering.
     IReadOnlyList<double[]> Boundary,
     // Inner rings: ground inside the boundary that is not part of this base.
-    IReadOnlyList<IReadOnlyList<double[]>> Holes);
+    IReadOnlyList<IReadOnlyList<double[]>> Holes,
+    // The owner has not walked for a long time, so this land becomes free soon.
+    bool Fading = false);
 
 // One player and the bases they hold now, newest first.
 public record PlayerTerritories(

@@ -62,7 +62,15 @@ export function territoryOutcome(result) {
     };
   }
   return { label: 'No claim', title: 'Saved, but no base this time', icon: 'route',
-    description: result.note || 'A longer route has a better chance. The first and last 200 m or so stay hidden and are not claimed.' };
+    description: result.note || 'A longer route has a better chance. The first and last 100 m or so stay hidden and are not claimed.' };
+}
+
+// Players whose land stayed inside a giant loop, or '' when there were none.
+export function keptText(land) {
+  if (!land?.keptOwners) return '';
+  const name = land.keptOwnerUsername || 'A player', others = land.keptOwners - 1;
+  return others ? `${name} and ${others} ${others === 1 ? 'other' : 'others'} keep their land inside your giant loop. Walk a smaller loop around it to win it.`
+    : `${name} keeps the base inside your giant loop. Walk a smaller loop around it to win it.`;
 }
 
 // The three moments of a win: what there was, the change, and the result.

@@ -2,7 +2,8 @@ using FitTerritory.Application.Services;
 
 namespace FitTerritory.Api.Extensions;
 
-// Delivers notifications in the background and looks for streaks that end tonight.
+// Delivers notifications in the background, looks for streaks that end tonight and for land
+// whose owner stopped walking.
 // Nothing here may stop the app, so every failure is only logged.
 public class PushWorker : BackgroundService
 {
@@ -19,7 +20,7 @@ public class PushWorker : BackgroundService
         _logger = logger;
     }
 
-    protected override Task ExecuteAsync(CancellationToken stop) => Task.WhenAll(DeliverAsync(stop), RemindAsync(stop));
+    protected override Task ExecuteAsync(CancellationToken stop) => Task.WhenAll(DeliverAsync(stop), RemindAsync(stop), FadeAsync(stop));
 
     private async Task DeliverAsync(CancellationToken stop)
     {
@@ -35,6 +36,26 @@ public class PushWorker : BackgroundService
             {
                 foreach (var message in await push.TakeStreakRemindersAsync(DateTime.UtcNow, stop)) _queue.Add(message);
             });
+    }
+
+    // Soon after every start too, because the host may put an idle server to sleep.
+    private async Task FadeAsync(CancellationToken stop)
+    {
+        await Task.Delay(TimeSpan.FromMinutes(1), stop);
+        using var timer = new PeriodicTimer(TimeSpan.FromHours(1));
+        do
+        {
+            try
+            {
+                using var scope = _scopes.CreateScope();
+                var (told, freed) = await scope.ServiceProvider.GetRequiredService<LandFade>().RunAsync(DateTime.UtcNow, stop);
+                if (told + freed > 0) _logger.LogInformation("Land fading: {Told} players told, land of {Freed} freed.", told, freed);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Fading land could not be checked.");
+            }
+        } while (await timer.WaitForNextTickAsync(stop));
     }
 
     private async Task TryAsync(Func<PushService, Task> work)

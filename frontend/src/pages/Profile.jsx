@@ -7,6 +7,7 @@ import { useTheme } from '../theme.jsx';
 import Icon from '../components/Icon.jsx';
 import Modal from '../components/Modal.jsx';
 import { ProfileBadges } from '../components/Badges.jsx';
+import ChangePassword from '../components/ChangePassword.jsx';
 import DeleteAccount from '../components/DeleteAccount.jsx';
 import Guide from '../components/Guide.jsx';
 import { SkeletonBlock } from '../components/Skeleton.jsx';
@@ -46,6 +47,7 @@ export default function Profile() {
   const [guide, setGuide] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [changing, setChanging] = useState(false);
   const nav = useNavigate();
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -143,6 +145,7 @@ export default function Profile() {
     }
   }
 
+  const refused = /not allowed/.test(saveError);
   return (
     <div className="wrap stack profile-page">
       <h1 className="title">Profile</h1>
@@ -224,7 +227,9 @@ export default function Profile() {
           <div className="prof-row"><dt>Email</dt><dd>{prof?.email || 'Not available'}</dd></div>
           <div className="prof-row"><dt>Member since</dt><dd>{memberDate(prof?.createdAt)}</dd></div>
         </dl>
+        <button className="secondary password-button" onClick={() => setChanging(true)}><Icon name="lock" size={18} /> Change password</button>
       </section>
+      {changing && <ChangePassword onClose={() => setChanging(false)} />}
 
       <section className="stack" aria-labelledby="appearance-heading">
         <h2 id="appearance-heading" className="section-heading">Appearance</h2>
@@ -251,7 +256,7 @@ export default function Profile() {
             <label className="stack" htmlFor="profile-name">
               <span>Display name</span>
               <input id="profile-name" name="username" autoComplete="nickname" autoFocus
-                value={name} onChange={(event) => setName(event.target.value)}
+                value={name} onChange={(event) => { setName(event.target.value); setSaveError(''); }} aria-invalid={refused || undefined}
                 minLength={2} maxLength={40} required disabled={saving} />
             </label>
             <label className="stack" htmlFor="profile-city">
@@ -260,10 +265,10 @@ export default function Profile() {
                 value={city} onChange={(event) => setCity(event.target.value)}
                 placeholder="e.g. Hyderabad" maxLength={100} disabled={saving} />
             </label>
-            {saveError && <div className="error" role="alert">{saveError}</div>}
+            {saveError && <div className={refused ? 'name-problem' : 'error'} role="alert">{saveError}</div>}
             <div className="row">
               <button type="button" className="secondary grow" onClick={closeEditor} disabled={saving}>Cancel</button>
-              <button type="submit" className="grow" disabled={saving || name.trim().length < 2}>
+              <button type="submit" className="grow" disabled={saving || refused || name.trim().length < 2}>
                 {saving ? 'Saving...' : 'Save changes'}
               </button>
             </div>

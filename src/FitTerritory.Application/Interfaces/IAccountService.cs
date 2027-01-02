@@ -16,6 +16,10 @@ public interface IAccountService
     // Saves the new password, ends every other session and signs in.
     Task<AuthResponse> ResetPasswordAsync(ResetRequest request);
 
+    // Needs the present password. Ends every other session; this one continues with the new token.
+    // `endpoint`: this phone's notification address, which keeps working.
+    Task<AuthResponse> ChangePasswordAsync(Guid userId, string current, string password, string? endpoint);
+
     Task<AccountContents> GetContentsAsync(Guid userId);
 
     // Removes the account and everything that belongs to it, for ever.

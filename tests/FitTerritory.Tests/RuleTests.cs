@@ -25,9 +25,9 @@ public class RuleTests
 
     private static (double Kept, double Trimmed) Trim(List<ActivityPoint> points)
     {
-        var kept = VehicleTrimmer.KeepLongestFootPortion(points, new ActivitySettings(),
+        var (kept, breaks) = VehicleTrimmer.KeepFoot(points, new ActivitySettings(),
             (a, b) => Math.Abs(b.Longitude - a.Longitude), out var trimmed);
-        return (kept[^1].Longitude - kept[0].Longitude, trimmed);
+        return (RouteGaps.Split(kept, breaks).Sum(p => p[^1].Longitude - p[0].Longitude), trimmed);
     }
 
     [Fact]
@@ -83,13 +83,32 @@ public class RuleTests
     [InlineData(600, 0)]     // walk, then ride home
     [InlineData(0, 1800)]    // ride, then walk
     [InlineData(600, 1800)]  // walk, ride, walk
-    public void A_ride_anywhere_is_dropped_and_the_longest_walk_kept(int before, int after)
+    public void A_ride_anywhere_is_dropped_and_every_walk_kept(int before, int after)
     {
         var (kept, trimmed) = Trim(Route((before, 1.2), (200, 10), (after, 1.2)));
-        double longestWalk = Math.Max(before, after) * 1.2;
-        Assert.InRange(kept, longestWalk - 2, longestWalk + 1);
+        double walked = (before + after) * 1.2;
+        Assert.InRange(kept, walked - 2, walked + 1);
         Assert.True(trimmed >= 2000);
     }
+
+    // A bike slows down at crossings and hills. Those parts are not walks.
+    [Fact]
+    public void Slow_parts_of_a_ride_do_not_count_as_extra_walks()
+    {
+        var (kept, _) = Trim(Route((600, 1.4), (120, 7), (90, 4.5), (120, 7), (20, 1), (120, 7), (300, 1.3)));
+        Assert.InRange(kept, 600 * 1.4 + 300 * 1.3 - 4, 600 * 1.4 + 300 * 1.3 + 4);
+    }
+
+    [Theory]
+    [InlineData("Lake Kingdom"), InlineData("Nigam Fort"), InlineData("Fukuoka"), InlineData("Kutti Park"), InlineData("Scunthorpe")]
+    [InlineData("Dickson"), InlineData("Assam Hills"), InlineData("Sussex"), InlineData("Cockburn"), InlineData("Shitake"), InlineData("Munda")]
+    [InlineData("హైదరాబాద్"), InlineData("Aaditya"), InlineData("Classic Grass"), InlineData("Essex 2"), InlineData("Gandhi Nagar"), InlineData("Player 455"), InlineData("A55 Road"), InlineData("J K S H Park")]
+    public void Honest_names_are_allowed(string name) => Assert.False(NameFilter.IsRude(name));
+
+    [Theory]
+    [InlineData("fuck Park"), InlineData("FuCk"), InlineData("sh1t"), InlineData("shiiiit"), InlineData("s h i t"), InlineData("motherfucker")]
+    [InlineData("f.u.c.k"), InlineData("B!tch"), InlineData("chutiya"), InlineData("madarchod 2"), InlineData("fück"), InlineData("lanja"), InlineData("shit123"), InlineData("Shit!")]
+    public void Rude_names_are_refused(string name) => Assert.True(NameFilter.IsRude(name));
 
     [Fact]
     public void A_ride_hidden_in_a_gps_gap_is_not_counted_but_keeps_both_walks()

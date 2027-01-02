@@ -1,4 +1,8 @@
 const paths = {
+  road: 'M8 21 11 3m5 18L13 3m-1 14v2m0-7v1m0-6v1',
+  gate: 'M4 21V9l8-6 8 6v12M9 21v-7h6v7',
+  'gps-weak': 'M5 20v-4m5 4v-8m5 8v-4m5 4v-2M3 3l18 18',
+  cloud: 'M7 18a4 4 0 0 1 0-8 6 6 0 0 1 11-1 4.5 4.5 0 0 1 0 9Zm5-2v-5m-2 2 2-2 2 2',
   trash: 'M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V3h6v4',
   lock: 'M5 11h14v10H5Zm3 0V8a4 4 0 0 1 8 0v3',
   home: 'm3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z',

@@ -3,12 +3,16 @@
 const days = (count) => `${count}\u2011day streak`;
 const day = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' });
 
-export function streakText({ count, state, nextRestDay }) {
+// `today`: metres walked today. Under the daily distance, the day does not count yet.
+export function streakText({ count, state, nextRestDay, dailyMeters = 250 }, today = 0) {
   const rest = nextRestDay ? `Next rest day from ${day(nextRestDay)}.` : 'One rest day is ready if you miss a day.';
   if (state === 'safe') return { title: `${days(count)}. Done for today!`, detail: rest };
+  const left = Math.ceil(dailyMeters - today);
+  if (today >= 1 && left > 0) return { title: count ? `${left} m more keeps your streak` : `${left} m more starts a streak`,
+    detail: `Walk ${dailyMeters} m in a day.`, urgent: true, part: today / dailyMeters };
   if (state === 'due') return { title: `Walk today to keep your ${days(count)}`, detail: rest, urgent: true };
   if (state === 'resting') return { title: `Walk today to keep your ${days(count)}`, detail: 'Your rest day covered yesterday. Today it needs a walk.', urgent: true };
-  return { title: 'Start a streak today', detail: 'Walk or run on days in a row. One missed day a week is fine.' };
+  return { title: 'Start a streak today', detail: `Walk ${dailyMeters} m a day, on days in a row. One missed day a week is fine.` };
 }
 
 export const BADGES = {

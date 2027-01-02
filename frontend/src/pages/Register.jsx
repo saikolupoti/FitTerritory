@@ -32,7 +32,7 @@ export default function Register() {
     <AuthLayout title="Create your account" onSubmit={submit}>
       <label className="stack" style={{ gap: 6 }}>
         <span className="muted">Username</span>
-        <input value={username} onChange={(e) => setUsername(e.target.value)} required minLength={2} maxLength={40} />
+        <input value={username} onChange={(e) => { setUsername(e.target.value); setErr(''); }} aria-invalid={/not allowed/.test(err) || undefined} required minLength={2} maxLength={40} />
       </label>
 
       <label className="stack" style={{ gap: 6 }}>

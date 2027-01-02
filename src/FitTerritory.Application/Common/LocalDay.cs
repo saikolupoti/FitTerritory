@@ -9,6 +9,9 @@ public static class LocalDay
     // One missed day in any seven is a rest day and does not end a streak.
     public const int RestEveryDays = 7;
 
+    // A day counts for the streak once this much was walked or run in it.
+    public const double StreakMeters = 250;
+
     public static void ValidateOffset(int utcOffsetMinutes)
     {
         if (utcOffsetMinutes is < MinOffsetMinutes or > MaxOffsetMinutes)

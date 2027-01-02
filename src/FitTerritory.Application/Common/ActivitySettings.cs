@@ -12,9 +12,12 @@ public class ActivitySettings
     public int ClosedRouteBonus { get; set; } = 50;
 
     // Minimum distance (m) a walk must cover to claim any territory (open paths included).
-    // 250 m (not 300) leaves a safety margin so a genuine ~300 m walk still counts
-    // after GPS cleaning shaves off a few borderline meters.
-    public double MinClaimDistanceMeters { get; set; } = 250;
+    // The hidden area around the start and finish needs about this much anyway.
+    public double MinClaimDistanceMeters { get; set; } = 200;
+
+    // A walk that arrives later than this (for example kept on a phone without internet) earns
+    // points for its distance but no land, so nobody can hold a walk back for the right moment.
+    public double LandWithinHours { get; set; } = 24;
 
     // Max average speed (m/s) allowed for a real (non-mock) activity to count.
     // ~8 m/s ≈ 29 km/h: above a sprint, so it rejects cycling/driving.
@@ -31,6 +34,11 @@ public class ActivitySettings
 
     // With less walking or running than this left beside a ride, it was only a ride and earns nothing.
     public double MinFootMeters { get; set; } = 100;
+
+    // After a ride, another walk or run counts too, but only at a pace that cannot be a slow part
+    // of the same ride: 12 km/h, for at least a minute. The longest part always counts.
+    public double ExtraFootMaxSpeedMps { get; set; } = 12 / 3.6;
+    public double ExtraFootMinSeconds { get; set; } = 60;
 
     // Refuse recordings that only an app that fakes the location can make.
     public bool CheckFakeGps { get; set; } = true;

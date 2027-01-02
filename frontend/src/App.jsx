@@ -10,6 +10,7 @@ import Forgot from './pages/Forgot.jsx';
 import Deleted from './pages/Deleted.jsx';
 import Invited from './pages/Invited.jsx';
 import Settings from './pages/Settings.jsx';
+import Outbox from './components/Outbox.jsx';
 import Moments from './components/Moments.jsx';
 import { useLoadFriends } from './friends';
 import { syncPush } from './push';
@@ -135,7 +136,8 @@ export default function App() {
   useEffect(() => {
     if (userId) syncPush(userId).catch((error) => console.warn('Notifications could not be renewed.', error.message));
   }, [userId]);
-  return (
+  return (<>
+    {userId && <Outbox key={userId} userId={userId} />}
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
@@ -155,5 +157,5 @@ export default function App() {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
-  );
+  </>);
 }

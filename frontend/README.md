@@ -36,8 +36,8 @@ frontend from the same origin.
   display the server-processed route. Closed-route bonus status is secondary.
 - **Recovery** — unfinished routes and frozen save requests are backed up in
   IndexedDB for the signed-in account. Home and Record offer recovery after a
-  reload or interrupted session. Recovery submits only the already-recorded
-  portion; it never resumes GPS across an untracked gap. Save or discard the old
+  reload or interrupted session. A walk can go on within 30 minutes and 200 m of where it stopped; otherwise recovery submits only the already-recorded
+  portion; distance inside the untracked gap is never counted. Save or discard the old
   route before starting another.
 - **Saving** — a stable `clientActivityId` accompanies `POST /activities/start`,
   so retrying a lost start response reuses the activity. The server activity ID,

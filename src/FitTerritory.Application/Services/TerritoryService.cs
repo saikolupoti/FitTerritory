@@ -42,10 +42,11 @@ public class TerritoryService : ITerritoryService
     }
 
     public async Task<ClaimPlan> PlanClaimAsync(
-        Guid userId, IReadOnlyList<ActivityPoint> points, IReadOnlyList<int>? breaks = null)
+        Guid userId, IReadOnlyList<ActivityPoint> points, IReadOnlyList<int>? breaks = null, bool rode = false)
     {
         // The exact walked-track shape (corridor ribbon + interior fill for loops)...
-        var areas = _geo.BuildTrackTerritories(points, _cfg.CorridorRadiusMeters, breaks);
+        // A loop that was partly ridden is not closed for them.
+        var (areas, loops) = _geo.BuildTrackLand(points, _cfg.CorridorRadiusMeters, breaks, closeEnds: !rode);
         // ...without the places where the person starts and stops.
         var zones = _zones.Around(userId,
             points.Select(p => new Coordinate(p.Longitude, p.Latitude)).ToList(), breaks);
@@ -55,15 +56,20 @@ public class TerritoryService : ITerritoryService
         if (visible.Count == 0) return new ClaimPlan(visible, areas.Count > 0, null);
 
         var center = visible[0].Centroid;
-        return new ClaimPlan(visible, false, await _geocoder.CityAsync(center.Y, center.X));
+        // Loops are measured between the lines walked, so add back the half of the ribbon inside them.
+        double rim = _cfg.CorridorRadiusMeters / 111_320;
+        var giant = _cfg.GiantLoopSqM <= 0 ? [] : loops
+            .Where(l => l.Buffer(rim) is Polygon whole && _geo.PolygonAreaSqMeters(whole) > _cfg.GiantLoopSqM).ToList();
+        return new ClaimPlan(visible, false, await _geocoder.CityAsync(center.Y, center.X), giant);
     }
 
     public async Task<TerritoryResult?> ProcessLoopAsync(
         Activity activity, IReadOnlyList<ActivityPoint> points, ClaimPlan plan, int utcOffsetMinutes = 0)
     {
-        var (claims, _, city) = plan;
+        var (claims, _, city, loops) = plan;
+        var giant = loops ?? [];
         if (claims.Count == 0) return null;
-        if (claims.Count == 1) return await ClaimAsync(activity, claims[0], city, utcOffsetMinutes);
+        if (claims.Count == 1) return await ClaimAsync(activity, claims[0], giant, city, utcOffsetMinutes);
 
         // GPS gaps or hidden places left separate areas. The largest always claims, as for any route. The
         // others claim when they hold enough walking to have been an activity of their own.
@@ -73,11 +79,16 @@ public class TerritoryService : ITerritoryService
         {
             if (i > 0 && WalkedInside(claims[i], stretches) < _activityCfg.MinClaimDistanceMeters) continue;
 
-            var result = await ClaimAsync(activity, claims[i], city, utcOffsetMinutes);
+            var result = await ClaimAsync(activity, claims[i], giant, city, utcOffsetMinutes);
             // Later areas must see this one (names, merging with own bases).
             await _db.SaveChangesAsync();
             if (result != null)
-                main = main == null ? result : main with { BonusPoints = main.BonusPoints + result.BonusPoints };
+                main = main == null ? result : main with
+                {
+                    BonusPoints = main.BonusPoints + result.BonusPoints,
+                    KeptOwnerUsername = main.KeptOwnerUsername ?? result.KeptOwnerUsername,
+                    KeptOwners = Math.Max(main.KeptOwners, result.KeptOwners)
+                };
         }
         return main;
     }
@@ -96,7 +107,8 @@ public class TerritoryService : ITerritoryService
     }
 
     // Apply one connected area. The caller owns the transaction and the global lock.
-    private async Task<TerritoryResult?> ClaimAsync(Activity activity, Polygon claim, string? city, int utcOffsetMinutes)
+    private async Task<TerritoryResult?> ClaimAsync(
+        Activity activity, Polygon claim, IReadOnlyList<Polygon> giant, string? city, int utcOffsetMinutes)
     {
         var challenger = await _db.Users.FindAsync(activity.UserId);
         var now = DateTime.UtcNow;
@@ -116,6 +128,21 @@ public class TerritoryService : ITerritoryService
             .Where(t => (now - t.CapturedAt).TotalSeconds <= _cfg.SharedWindowSeconds)
             .ToList();
         var contested = rivals.Except(shared).ToList();
+
+        // Inside a giant loop other players keep their land. Only what was walked over can be taken.
+        var keptInside = new List<(Territory Base, double Area)>();
+        foreach (var t in contested)
+        {
+            var inside = giant.SelectMany(loop => _geo.SharedParts(t.Polygon, loop)).ToList();
+            double area = inside.Sum(_geo.PolygonAreaSqMeters);
+            if (area < 1) continue;
+            foreach (var part in inside)
+            {
+                if (_geo.SafeDifference(claim, part) is not { } rest) return null;
+                claim = rest;
+            }
+            if (area >= _cfg.MinRemainAreaSqM) keptInside.Add((t, area));
+        }
 
         // First yield ground that cannot be taken: bases protected by a cooldown
         // and bases that were barely grazed. Nothing is modified until this is done.
@@ -251,7 +278,9 @@ public class TerritoryService : ITerritoryService
 
         var main = captures.OrderByDescending(c => c.Fully).ThenByDescending(c => c.Overlap).FirstOrDefault();
         return new TerritoryResult(action, survivor.Id, survivor.Name, finalArea, bonus,
-            Math.Round(main.Overlap * 100, 1), main.Base?.Owner?.Username, repeat);
+            Math.Round(main.Overlap * 100, 1), main.Base?.Owner?.Username, repeat,
+            keptInside.OrderByDescending(k => k.Area).Select(k => k.Base.Owner?.Username).FirstOrDefault(),
+            keptInside.Select(k => k.Base.OwnerUserId).Distinct().Count());
     }
 
     // The caller holds the claims lock, so no other walk changes these rows meanwhile.
@@ -442,7 +471,8 @@ public class TerritoryService : ITerritoryService
         return new TerritorySummary(
             t.Id, t.Name, t.OwnerUserId, t.Owner?.Username,
             Math.Round(t.AreaSqM, 1), t.DistanceBand, t.City,
-            c.Y, c.X, t.CapturedAt, t.CaptureCount, boundary, holes);
+            c.Y, c.X, t.CapturedAt, t.CaptureCount, boundary, holes,
+            t.Owner?.LandFadingSince != null);
 
         // GeoJSON order: [lng, lat].
         static IReadOnlyList<double[]> Ring(LineString ring) =>

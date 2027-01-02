@@ -178,7 +178,7 @@ Suggested reading order: `ActivityService.CompleteAsync`, `TerritoryService.Proc
 
 1. Lock this activity. If it is already finished, return the stored receipt.
 2. Clean the points: drop accuracy worse than 40 m and jumps faster than 12 m/s.
-3. Remove vehicle travel and keep the longest walk/run portion.
+3. Remove vehicle travel. Walks and runs before and after a ride are kept, with a break where the ride was.
 4. Find gaps: more than 60 s without GPS *and* more than 50 m moved. They split the route
    (`RouteBreaks`) and are not drawn, counted or claimed. `gpsFilter.js` uses the same rule.
    Then work out distance, duration (minus pauses), and start and end from GPS timestamps.
@@ -207,10 +207,14 @@ The values live in `appsettings.json` under `Activity` and `Territory`.
 | Points for distance | 100 per km |
 | Closed-route bonus | 50 (at least 500 m and 5 minutes, ending within 80 m of the start) |
 | New base / capture / extend own base | 100 / 150 / 40 |
-| Minimum distance to claim | 250 m |
+| Minimum distance to claim | 200 m, arriving within 24 hours (a later walk earns distance points only) |
 | Ribbon width | about 30 m (15 m each side) |
-| Hidden from bases | about 200 m around each start and finish; distance and points still count |
-| Ride | over 20 km/h across a 25 s window, for more than 60 s in one go. It is cut out and the longest walk or run counts |
+| Hidden from bases | about 100 m around each start and finish; distance and points still count |
+| Ride | over 20 km/h across a 25 s window, for more than 60 s in one go. It is cut out. The longest walk counts, and others of at least 100 m and 1 minute at up to 12 km/h |
+| Loops | every space the walked ribbon encloses is filled: one loop, a figure of 8, or a loop on the way. A loop is never closed by a ride |
+| Giant loop | more than 2 km² inside one loop (`GiantLoopSqM`). It wins the free land inside; other players lose only the strip that was walked |
+| Fading land | after 45 days without a walk the owner is told and the land is drawn pale; 15 days later it becomes free. Any saved walk keeps it all (`LandFade.cs`, run hourly by `PushWorker`) |
+| Names | common rude words are refused for bases and players (`NameFilter.cs`); older names stay |
 | Maximum average speed | 8 m/s |
 | Only a ride | less than 100 m of walking or running is left beside a ride |
 | Computed GPS | readings that follow perfect steps with one fixed accuracy, as some fake-GPS apps send |
@@ -220,11 +224,11 @@ The values live in `appsettings.json` under `Activity` and `Territory`.
 | Sharing window | 60 s |
 | Capture cooldown | 0 hours (off) |
 | GPS gap | over 60 s without GPS and over 50 m moved; at most 200 per route |
-| Bases from a route with gaps | the largest area, plus every other one holding 250 m of walking |
+| Bases from a route with gaps | the largest area, plus every other one holding 200 m of walking |
 | Points per activity | at most 50,000 GPS points |
 | Oldest recording accepted | 30 days |
 
-A streak grows by one for each consecutive **local** calendar day with a completed activity.
+A streak grows by one for each consecutive **local** calendar day with at least 250 m of completed activities in all (`LocalDay.StreakMeters`).
 Walking and running are one activity, with one Start button: people switch as often as they like.
 `ActivityType` stays in the database for older apps and recordings, but nothing depends on it. The GPS
 cleaning follows the pace instead (`agilityByPace` in `gpsFilter.js`).
@@ -291,6 +295,7 @@ Errors look like `{ "error": "message" }`.
 | `POST /api/auth/register`, `POST /api/auth/login` | Returns a JWT |
 | `GET /api/auth/options` | Whether passwords can be reset here, so the app knows to show the link |
 | `POST /api/auth/forgot`, `/forgot/check`, `/forgot/reset` | Email a code; check it; set a new password and sign in |
+| `POST /api/auth/password` | Change the password (needs the present one); every other device is signed out |
 | `GET /api/auth/contents`, `POST /api/auth/delete` | What deleting would remove; delete the account (needs the password) |
 | `POST /api/errors` | The app reports a broken screen. No sign-in, 10 a minute per IP |
 | `GET /api/auth/me?utcOffsetMinutes=` | Profile, points and current streak |
@@ -347,6 +352,8 @@ Errors look like `{ "error": "message" }`.
 - After a save, `ActivityResult.jsx` shows the result. A new, taken or stronger base plays as a short scene in `WinStage.jsx`, on the recording page's own map; it can be skipped, is not played with reduced motion, and shows flat land on slow phones. `ShareCard.jsx` and `shareImage.js` make a picture to share. Pictures leave the app, so they show only the parts of a route inside bases, never the start or finish, a map or a place name. Keep it that way.
 - Home opens on `HomeMap.jsx` with one target, chosen by `land.js` from nearby bases. Land claimed in the last hour is skipped because the server protects it. Home never asks for location by itself (`useHere.js`).
 - `landEstimate.js` shades the land a walk could win. It copies the server's rules only as an estimate; the server decides the real area. `landMap.js` draws land on any map as raised glass (`glassLand`), the same height on screen at every zoom, so maps with land are tilted. Home always frames the person and the target, then the nearest other bases; `frame` in `HomeMap.jsx` corrects for the tilt. A radar marks the target for 35 seconds, then a veil fades the rest of the map.
+- A walk finished without internet stays on the phone with its `pending` upload. `Outbox.jsx` sends it from any page; `sendRecording.js` holds the steps. Only one walk is kept per account, so the next one starts after it is sent.
+- A walk that stopped by itself can go on within 30 minutes and 200 m (`CarryOn.jsx`). The time between counts as a pause.
 - `loopHint.js` guides people back to their start. Its distance follows `LoopClosureMeters` in `GeoService.cs`; change both together.
 - The weekly goal (`WeekGoal.jsx`, 1 to 100 km, picked with `Wheel.jsx`) and "guide seen" are kept on the device only, not on the server.
 - The maps' locate button is `locateControl.js`, not MapLibre's own: that one waits for a new GPS reading even when the position is known.
@@ -394,7 +401,7 @@ per-user ownership checks, and generic messages for unexpected errors.
 Know these limits before a public launch:
 
 - **Bases show where people walk.** Any signed-in user can see every base and its owner, and the
-  leaderboard opens any player's bases directly. `PrivacyZones` cuts a 200 m circle out of a claim
+  leaderboard opens any player's bases directly. `PrivacyZones` cuts a 100 m circle out of a claim
   around each start and finish, and around both sides of a long gap. The circle is shifted by a
   secret but repeatable amount, so its centre is not the front door. It still shows roughly which
   neighbourhood someone starts in. The shift depends on `Jwt:Secret`.
@@ -498,4 +505,4 @@ The Dockerfile targets hosts such as Render that set `PORT`; Supabase and Neon b
 | GPS never starts | Use HTTPS or `localhost`, and allow precise location |
 | "Too many requests" | Wait a minute, or raise `RateLimits__AuthPerMinute` locally |
 | "Recording overlaps an activity" | That time range was already saved for this account |
-| No territory after a walk | The accepted distance must reach 250 m; the result screen gives the reason |
+| No territory after a walk | The accepted distance must reach 200 m; the result screen gives the reason |

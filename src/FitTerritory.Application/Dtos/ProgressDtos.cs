@@ -2,7 +2,9 @@ namespace FitTerritory.Application.Dtos.Progress;
 
 // State: "none" | "safe" (active today) | "due" (active yesterday) | "resting" (yesterday was the rest day).
 // NextRestDay is null when a rest day is ready now.
-public record StreakInfo(int Count, int Best, string State, DateOnly? NextRestDay);
+public record StreakInfo(int Count, int Best, string State, DateOnly? NextRestDay,
+    // How much to walk in a day for it to count.
+    double DailyMeters = Common.LocalDay.StreakMeters);
 
 // Points needed to be on this level and to reach the next one.
 public record LevelInfo(int Number, int Points, int From, int Next);

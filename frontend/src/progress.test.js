@@ -8,6 +8,11 @@ test('streak words match each state', () => {
   assert.match(streakText({ count: 4, state: 'safe', nextRestDay: '2026-12-16' }).detail, /16/);
   assert.match(streakText({ count: 4, state: 'resting', nextRestDay: '2026-12-16' }).detail, /covered yesterday/);
   assert.match(streakText({ count: 0, state: 'none', nextRestDay: null }).title, /Start/);
+  const short = streakText({ count: 4, state: 'due', nextRestDay: null, dailyMeters: 250 }, 100.4);
+  assert.match(short.title, /^150 m more keeps/);
+  assert.ok(Math.abs(short.part - 0.4) < 0.01);
+  assert.match(streakText({ count: 0, state: 'none', nextRestDay: null }, 100).title, /starts a streak/);
+  assert.match(streakText({ count: 4, state: 'safe', nextRestDay: null }, 100).title, /Done/);
 });
 
 test('weeks are compared fairly', () => {

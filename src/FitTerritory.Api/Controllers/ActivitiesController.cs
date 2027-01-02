@@ -40,7 +40,8 @@ public class ActivitiesController : ControllerBase
         _settings.MaxJumpSpeedMps,
         _settings.RouteGapSeconds,
         _settings.RouteGapMeters,
-        _territory.HiddenRadiusMeters
+        _territory.HiddenRadiusMeters,
+        _territory.GiantLoopSqM
     });
 
     [HttpGet("summary")]

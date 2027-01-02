@@ -27,6 +27,10 @@ public class User
     public DateOnly? LastRestDay { get; set; }
     public int BestStreak { get; set; }
 
+    // When this player was told that their land fades, because they had not walked for a long time.
+    // The next saved walk clears it; without one the land becomes free (see LandFade).
+    public DateTime? LandFadingSince { get; set; }
+
     public PrivacyLevel PrivacyLevel { get; set; } = PrivacyLevel.Public;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

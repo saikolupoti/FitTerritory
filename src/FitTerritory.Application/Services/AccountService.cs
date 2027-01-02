@@ -84,6 +84,25 @@ public class AccountService : IAccountService
         return new AuthResponse(user.Id, _jwt.Generate(user), user.Username, user.TotalPoints);
     }
 
+    public async Task<AuthResponse> ChangePasswordAsync(Guid userId, string current, string password, string? endpoint)
+    {
+        AuthService.ValidatePassword(password ?? "");
+        await using var transaction = await _db.BeginTransactionAsync();
+        await _db.LockAccountAsync(userId);
+        var user = await _db.Users.FindAsync(userId) ?? throw new AppException("User not found.");
+        if (!BCrypt.Net.BCrypt.Verify(current ?? "", user.PasswordHash))
+            throw new AppException("The password you have now isn't right.");
+        if (current == password) throw new AppException("Choose a password that is different from the one you have now.");
+        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(password);
+        user.TokenVersion += 1;
+        await _db.SaveChangesAsync();
+        // Signed-out phones must not keep getting this player's notifications.
+        await _db.PushSubscriptions.Where(s => s.UserId == userId && s.Endpoint != (endpoint ?? "")).ExecuteDeleteAsync();
+        await transaction.CommitAsync();
+        _sessions.Changed(user.Id, user.TokenVersion);
+        return new AuthResponse(user.Id, _jwt.Generate(user), user.Username, user.TotalPoints);
+    }
+
     // The lock makes parallel guesses count one by one.
     private async Task<(User User, PasswordReset Reset)> VerifyAsync(
         string email, string code, Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction)

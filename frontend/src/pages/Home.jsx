@@ -93,6 +93,19 @@ function RivalRow({ entries, me }) {
   );
 }
 
+// Land of someone who has not walked for a long time becomes free; one walk keeps it.
+function FadingNote({ freeOn }) {
+  const left = Math.ceil((new Date(freeOn) - Date.now()) / 86_400_000);
+  return (
+    <Link className="home-note" to="/record">
+      <span className="note-icon" aria-hidden="true"><Icon name="clock" size={24} /></span>
+      <span className="grow"><strong>Your land is fading</strong>
+        <span>{left > 1 ? `Take a walk within ${left} days to keep it.` : 'Take a walk today to keep it.'}</span></span>
+      <Icon name="chevron-right" size={18} />
+    </Link>
+  );
+}
+
 function ResourceNotice({ resource, label, retry, waiting }) {
   if (resource.status === 'loading') return waiting;
   if (resource.status !== 'error') return null;
@@ -220,6 +233,7 @@ export default function Home() {
       <div className="home2-body">
       <TargetCard target={target} known={known} isNew={noLand} more={targets.length > 1} onMore={() => setTurn((value) => value + 1)} where={where} onStart={start} />
       <RecordingRecoveryNotice key={user.userId} userId={user.userId} />
+      {profile.data?.landFreeOn && own.length > 0 && <FadingNote freeOn={profile.data.landFreeOn} />}
       <ResourceNotice resource={summary.status === 'error' ? summary : profile} label="Your progress" retry={retry} waiting={<SkeletonBlock height={90} label="Loading your progress..." />} />
 
       {summary.status === 'ready' && profile.status === 'ready' && <section className="home-stats" aria-label="Your numbers">
@@ -228,7 +242,7 @@ export default function Home() {
         <Link to="/leaderboard" state={{ weekly: true }}><strong>{me ? ordinal(me.rank) : '\u2013'}</strong><span>this week</span></Link>
       </section>}
 
-      {profile.data?.streak && profile.data.level && <ProgressCard profile={profile.data} />}
+      {profile.data?.streak && profile.data.level && <ProgressCard profile={profile.data} today={today?.todayDistanceMeters} />}
 
       <WeekGoal key={user.userId} userId={user.userId} refresh={refresh} />
 

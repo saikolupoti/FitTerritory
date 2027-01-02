@@ -5,14 +5,15 @@ using NetTopologySuite.Geometries;
 namespace FitTerritory.Application.Interfaces;
 
 // Ground a route may claim, largest first. HiddenAll: the route never left its privacy zones.
-public record ClaimPlan(IReadOnlyList<Polygon> Areas, bool HiddenAll, string? City);
+// `Giant`: loops so large that other players keep their land inside them.
+public record ClaimPlan(IReadOnlyList<Polygon> Areas, bool HiddenAll, string? City, IReadOnlyList<Polygon>? Giant = null);
 
 public interface ITerritoryService
 {
     // Work out what a route may claim and its city. Calls an external service, so do
     // this before taking the shared territory lock.
     Task<ClaimPlan> PlanClaimAsync(
-        Guid userId, IReadOnlyList<ActivityPoint> points, IReadOnlyList<int>? breaks = null);
+        Guid userId, IReadOnlyList<ActivityPoint> points, IReadOnlyList<int>? breaks = null, bool rode = false);
 
     // Create, extend, share or capture territory from a completed valid route.
     // The caller must hold the shared territory lock.

@@ -12,4 +12,6 @@ public record ProfileResponse(
     DateOnly? LastActivityDate,
     DateTime CreatedAt,
     StreakInfo Streak,
-    LevelInfo Level);
+    LevelInfo Level,
+    // When all land becomes free unless the player walks; null while it is safe.
+    DateTime? LandFreeOn = null);

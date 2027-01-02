@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import maplibregl from 'maplibre-gl';
 import { api } from '../api';
 import { useAuth } from '../auth.jsx';
@@ -22,6 +22,9 @@ import { feel, readySound } from '../feel';
 import { useFriends } from '../friends';
 import { TILT, landTag, setLoopLand, showBases } from '../landMap';
 import { LocateControl } from '../locateControl';
+import CarryOn from '../components/CarryOn';
+import SafetySheet from '../components/SafetySheet';
+import { carriedOn, carryOnPauses, kmText, notReached, pausedBetween, recordedMeters, sendRecording } from '../sendRecording';
 import { lastPlace, locationProblem, roughNote, watchMe } from '../location';
 
 function pathMeters(coords) {
@@ -32,12 +35,6 @@ function pathMeters(coords) {
   return meters;
 }
 
-// Seconds of the activity spent paused between two moments (ms).
-function pausedBetween(pauses, from, to) {
-  return pauses.reduce((sum, [start, end]) =>
-    sum + Math.max(0, Math.min(end ?? to, to) - Math.max(start, from)), 0) / 1000;
-}
-
 // Server rules drive the filter, so the phone and server judge a route the same way.
 function gpsOptions(rules) {
   return {
@@ -45,6 +42,14 @@ function gpsOptions(rules) {
     gapSeconds: rules?.routeGapSeconds, gapMeters: rules?.routeGapMeters,
   };
 }
+
+// A glass message over the map, with an icon.
+function MapHint({ icon, title, children }) {
+  return <div className="map-hint" role="status"><span className="note-icon" aria-hidden="true"><Icon name={icon} size={24} /></span>
+    <div><strong>{title}</strong><span>{children}</span></div></div>;
+}
+
+const WEAK_AFTER = 20_000;
 
 // How far to the start, and what closing the loop would win.
 function LoopMeter({ loop, land, meters, hiddenRadius }) {
@@ -67,6 +72,7 @@ export default function Record() {
   const { user } = useAuth();
   const { effective } = useTheme();
   const nav = useNavigate();
+  const place = useLocation();
   const [mode, setMode] = useState('idle');
   const [drawPoints, setDrawPoints] = useState([]);
   const [livePoints, setLivePoints] = useState([]);
@@ -93,6 +99,10 @@ export default function Record() {
   const [storageError, setStorageError] = useState('');
   const [storedAt, setStoredAt] = useState(0);
   const [recovered, setRecovered] = useState(false);
+  const [sending, setSending] = useState(false); // a recovered walk is saved without another tap
+  const [waiting, setWaiting] = useState(null); // finished without internet: { meters, offline }
+  const [giant, setGiant] = useState('no'); // the giant loop message: no, now, seen
+  const goodFixRef = useRef(0);
   const mapRef = useRef(null);
   const containerRef = useRef(null);
   const watchRef = useRef(null);
@@ -138,11 +148,22 @@ export default function Record() {
   const active = mode === 'live' || mode === 'draw';
   const loop = useMemo(() => loopHint(livePoints, liveBreaks, head || undefined), [livePoints, liveBreaks, head]);
   // The land this loop could win. It follows recorded points, not every move of the dot.
-  const hiddenRadius = rules?.hiddenRadiusMeters ?? 200;
+  const hiddenRadius = rules?.hiddenRadiusMeters ?? 100;
   const hasLoop = mode !== 'draw' && !!loop;
   const land = useMemo(() => (hasLoop ? landEstimate(livePoints, hiddenRadius) : null), [hasLoop, livePoints, hiddenRadius]);
   const claimable = !!(loop?.closed && land);
   const winning = isWin(result);
+  // A very big loop leaves other players' land alone; say so once, while it can still be changed.
+  const isGiant = mode === 'live' && !!land && rules?.giantLoopSqM > 0 && land.area > rules.giantLoopSqM;
+  useEffect(() => {
+    if (mode !== 'live') { setGiant('no'); return; }
+    if (isGiant && giant === 'no') setGiant('now');
+  }, [mode, isGiant, giant]);
+  useEffect(() => {
+    if (giant !== 'now') return;
+    const timer = setTimeout(() => setGiant('seen'), 15000);
+    return () => clearTimeout(timer);
+  }, [giant]);
   const chimedRef = useRef(false); // once in a walk, however often the distance to the start changes
   useEffect(() => {
     if (mode !== 'live') { chimedRef.current = false; return; }
@@ -160,6 +181,9 @@ export default function Record() {
   const progress = minimum > 0 ? Math.min(100, meters / minimum * 100) : 0;
   const staleGps = mode === 'live' && !paused && (!gps.lastFix || clock - gps.lastFix > 15000);
 
+  // Readings keep coming but none is good enough, or the first good one takes long.
+  const weakGps = mode === 'live' && !paused && !hidden && gps.state !== 'error' && gps.state !== 'ready' && clock - goodFixRef.current > WEAK_AFTER;
+
   const vehicleWarn = useMemo(() => {
     if (!rules || livePoints.length < 3) return '';
     const lastTime = Date.parse(livePoints[livePoints.length - 1].ts);
@@ -175,6 +199,7 @@ export default function Record() {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (draftRef.current) carriedOn(draftRef.current); // left on purpose, so Home need not ask
       stopWatch();
       const release = releaseLockRef.current;
       releaseLockRef.current = null;
@@ -195,6 +220,36 @@ export default function Record() {
     });
     return () => { current = false; };
   }, [user.userId, recoveryVersion]);
+
+  // The walk may be sent from elsewhere (see Outbox) while this page shows it.
+  useEffect(() => {
+    if (!recovery && !waiting) return;
+    let current = true;
+    const look = () => readRecording(user.userId).then((draft) => {
+      if (!current || draft) return;
+      if (waiting) nav('/', { replace: true }); else setRecovery(null);
+    }, () => {});
+    window.addEventListener('ft-recording-change', look);
+    return () => { current = false; window.removeEventListener('ft-recording-change', look); };
+  }, [recovery, waiting, user.userId, nav]);
+
+  // Home already asked what to do with a walk that stopped.
+  const chosen = place.state?.recover;
+  useEffect(() => {
+    if (!chosen || !recoveryReady) return;
+    nav('/record', { replace: true, state: null }); // a reload must ask again
+    if (!recovery || recovery.pending) return;
+    if (chosen === 'continue') continueRecording();
+    else if (chosen === 'finish') finishRecovered();
+    else if (chosen === 'delete') setDiscarding(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chosen, recoveryReady, recovery]);
+  useEffect(() => {
+    if (!sending || mode !== 'review') return;
+    setSending(false);
+    if (canFinish) finish();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sending, mode, canFinish]);
 
   useEffect(() => {
     let activeRequest = true;
@@ -505,16 +560,16 @@ export default function Record() {
   }
 
   async function recoverRecording() {
-    if (operationRef.current) return;
+    if (operationRef.current) return false;
     operationRef.current = true;
     setBusy(true); setErr('');
     try {
-      if (!await lockRecording()) return;
+      if (!await lockRecording()) return false;
       const draft = await readRecording(user.userId);
-      if (!mountedRef.current) { unlockRecording(); return; }
+      if (!mountedRef.current) { unlockRecording(); return false; }
       if (!draft) {
         setRecovery(null); unlockRecording();
-        return;
+        return false;
       }
       savedCountRef.current = draft.readings?.length ?? 0;
       if (draft.version === 1) {
@@ -532,13 +587,34 @@ export default function Record() {
       setElapsed(draft.elapsedSeconds); setStoredAt(draft.updatedAt);
       setRecovered(true); setRecovery(null);
       setMode('review'); modeRef.current = 'review';
+      if (draft.sendError) setErr(`Save not confirmed: ${draft.sendError}`);
+      return true;
     } catch (error) {
       if (mountedRef.current) setErr(`Cannot recover recording: ${error.message}`);
       unlockRecording();
+      return false;
     } finally {
       operationRef.current = false;
       if (mountedRef.current) setBusy(false);
     }
+  }
+
+  async function finishRecovered() {
+    if (await recoverRecording()) setSending(true);
+  }
+
+  // Goes on with a walk that stopped by itself (CarryOn has checked when and where).
+  async function continueRecording() {
+    readySound();
+    if (!navigator.geolocation) { setErr('This browser does not support GPS recording.'); return; }
+    if (!await recoverRecording()) return;
+    setRecovered(false);
+    setPaused(false);
+    setMode('live'); modeRef.current = 'live';
+    setClock(Date.now());
+    persistDraft({ pauses: carryOnPauses(draftRef.current) });
+    trackerRef.current = createGpsTracker(filterOptions);
+    startWatch();
   }
 
   function updateDrawPoints(points) {
@@ -602,6 +678,7 @@ export default function Record() {
   }
 
   function startWatch() {
+    goodFixRef.current = Date.now();
     setGps({ state: 'acquiring', accuracy: null, lastFix: 0 });
     watchRef.current = navigator.geolocation.watchPosition((pos) => {
       if (!mountedRef.current || modeRef.current !== 'live' || savingRef.current || operationRef.current) return;
@@ -627,6 +704,7 @@ export default function Record() {
       } else if (!out.position && out.reason !== 'locking') setSkipped((count) => count + 1);
       persistDraft({ elapsedSeconds: activeSeconds() });
       if (!out.position) return;
+      goodFixRef.current = Date.now();
       headRef.current = { ...out.position, t: timestamp };
       setHead(headRef.current);
       const map = mapRef.current;
@@ -637,6 +715,8 @@ export default function Record() {
       }
     }, (error) => {
       if (!mountedRef.current) return;
+      // No answer in time is a weak signal, not a problem with permissions.
+      if (error.code === 3) { setGps((now) => ({ ...now, state: 'weak' })); return; }
       setGps({ state: 'error', accuracy: null, lastFix: 0 });
       setErr(`GPS unavailable: ${error.message}. Check location permissions and keep this screen open.`);
     }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 });
@@ -660,14 +740,6 @@ export default function Record() {
     }));
   }
 
-  // Original readings as compact rows (see UploadPointsRequest on the server).
-  function rawTrack() {
-    const { readings, smoothed } = draftRef.current;
-    if (smoothed || !readings.length || readings.length > 60000) return undefined;
-    return readings.map(({ raw }) => [raw.t, +raw.lat.toFixed(7), +raw.lng.toFixed(7), +raw.accuracy.toFixed(1),
-      raw.speed == null ? null : +raw.speed.toFixed(2)]);
-  }
-
   async function finish() {
     readySound();
     if (savingRef.current || !canFinish) return;
@@ -682,26 +754,10 @@ export default function Record() {
     modeRef.current = 'review';
     const pending = pendingRef.current;
     try {
-      await persistDraft({ pending: { ...pending }, elapsedSeconds: elapsed });
+      await persistDraft({ pending: { ...pending }, sendError: undefined, elapsedSeconds: elapsed });
       if (!mountedRef.current) return;
-      if (!pending.id) {
-        const started = await api.startActivity(draftRef.current.clientActivityId);
-        if (!mountedRef.current) return;
-        pending.id = started.activityId;
-        await persistDraft({ pending: { ...pending } });
-      }
-      if (!mountedRef.current) return;
-      if (!pending.uploaded) {
-        await api.replacePoints(pending.id, pending.points, rawTrack());
-        if (!mountedRef.current) return;
-        pending.uploaded = true;
-        await persistDraft({ pending: { ...pending } });
-      }
-      if (!mountedRef.current) return;
-      const from = Date.parse(pending.points[0].recordedAt);
-      const to = Date.parse(pending.points[pending.points.length - 1].recordedAt);
-      const saved = await api.completeActivity(
-        pending.id, new Date(to), Math.round(pausedBetween(draftRef.current.pauses, from, to)));
+      const saved = await sendRecording(draftRef.current, pending, (next) => persistDraft({ pending: next }), () => mountedRef.current);
+      if (!saved) return;
       await deleteRecording(user.userId, draftRef.current.clientActivityId);
       draftRef.current = null;
       unlockRecording();
@@ -719,6 +775,15 @@ export default function Record() {
       }
       loadTerritories();
     } catch (error) {
+      if (mountedRef.current && notReached(error) && !storageError) {
+        // Safe on the phone. The Outbox sends it, so let go of it here.
+        const meters = drawn ? drawMeters : recordedMeters(draftRef.current);
+        draftRef.current = null; pendingRef.current = null;
+        setMode('idle'); modeRef.current = 'idle';
+        unlockRecording();
+        setWaiting({ meters, offline: error instanceof TypeError });
+        return;
+      }
       if (mountedRef.current) setErr(`Save not confirmed: ${error.message}. Retry saving this same activity. ${storageError ? 'Keep this tab open until local recovery works again.' : 'Your recorded route is backed up on this device.'}`);
     } finally {
       savingRef.current = false;
@@ -772,22 +837,21 @@ export default function Record() {
 
   if (!recoveryReady || recovery) return (
     <div className="wrap recording-page stack">
-      <header className="page-intro"><span className="eyebrow">On this device</span>
-        <h1>{recovery ? 'An unfinished activity is here.' : 'Checking recording recovery'}</h1>
-        <p>Your saved route belongs to this account. GPS does not continue when this page is closed.</p>
+      <header className="page-intro"><span className="eyebrow">On this phone</span>
+        <h1>{!recovery ? 'Checking for a saved walk' : recovery.pending ? recovery.sendError ? 'Your walk needs a look' : 'Your walk is waiting' : 'Your walk is not finished'}</h1>
+        {recovery && <p>{recovery.source === 'live' && `${kmText(recordedMeters(recovery))}. `}{recovery.sendError ? 'The server did not accept it.'
+          : recovery.pending ? 'It sends by itself when you are online. Within 24 hours it can still win land.' : 'It is safe on this phone.'}</p>}
       </header>
-      {recovery && <section className="claim-progress">
-        <strong>Saved on this device</strong>
-        <p>Last backup: {new Date(recovery.updatedAt).toLocaleString()}.
-          {' '}{recovery.source === 'draw' ? recovery.drawPoints.length : recovery.livePoints.length} recorded points.</p>
-        <p>Review and save the recorded portion, then start a new activity. We will not connect untracked gaps or award distance for them.</p>
-        <button onClick={recoverRecording} disabled={busy}>Review recovered route</button>
-      </section>}
+      {recovery?.pending && <>
+        {recovery.sendError && <div className="notice error">{recovery.sendError}</div>}
+        <button onClick={finishRecovered} disabled={busy}>{recovery.sendError ? 'Try again' : 'Send now'}</button></>}
       {storageError && <div className="notice error" role="alert">{storageError}</div>}
       {err && <div className="notice error" role="alert">{err}</div>}
-      {!recoveryReady && !storageError && <p role="status">Loading local recording...</p>}
+      {!recoveryReady && !storageError && <p role="status">Looking on this phone...</p>}
       {storageError && <button className="secondary" onClick={() => setRecoveryVersion(value => value + 1)}>Retry recovery</button>}
-      {(recovery || storageError) && <button className="ghost" disabled={busy} onClick={() => setDiscarding(true)}>Discard local recording</button>}
+      {(recovery?.pending || storageError) && <button className="ghost" disabled={busy} onClick={() => setDiscarding(true)}>Delete this walk</button>}
+      {recovery && !recovery.pending && !discarding && !chosen && <CarryOn draft={recovery} busy={busy} onContinue={continueRecording}
+        onFinish={finishRecovered} onDelete={() => setDiscarding(true)} onClose={() => nav('/')} />}
       {discardDialog}
     </div>
   );
@@ -813,6 +877,8 @@ export default function Record() {
       <div className="map-alerts">
         {storageError && <div className="notice error" role="alert">{storageError}</div>}
         {err && <div className="notice error" role="alert">{err}</div>}
+        {giant === 'now' && <MapHint icon="loop" title="That is a giant loop">You win the free land. Players inside keep theirs.</MapHint>}
+        {weakGps && <MapHint icon="gps-weak" title="GPS is weak here">Tall buildings can do this. Move to a more open place.</MapHint>}
         {mode === 'live' && vehicleWarn && <div className="notice" role="status">{vehicleWarn}</div>}
         {locationNote && <div className="notice" role="status">{locationNote}</div>}
         {mapErr && <div className="notice" role="status">{mapErr}</div>}
@@ -876,6 +942,13 @@ export default function Record() {
         </>}
       </section>
 
+      {mode === 'idle' && !result && !waiting && <SafetySheet userId={user.userId} />}
+      {waiting && <Modal title="Safe on your phone" bare onClose={() => nav('/')} className="moment left">
+        <span className="face mine" aria-hidden="true"><Icon name="cloud" size={30} /></span>
+        <h2>Safe on your phone</h2>
+        <p>{waiting.offline ? 'There is no internet.' : 'The server is not answering.'} Open the app within 24 hours and we will send your {waiting.meters > 0 ? kmText(waiting.meters) : 'walk'} by itself. Then you will see your land.</p>
+        <div className="dialog-actions"><button onClick={() => nav('/')}>Done</button></div>
+      </Modal>}
       {result && <ActivityResult result={result} coords={result.route || []}
         stage={{ map: mapRef.current, before: landRef.current, fetchLand, showLand }}
         onClose={() => setResult(null)} onAnother={reset} />}

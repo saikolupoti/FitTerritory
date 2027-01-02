@@ -191,7 +191,7 @@ public class ProgressApiTests : IClassFixture<ApiFactory>
         Assert.InRange(p.GetProperty("thisWeek").GetProperty("days")[sinceMonday].GetDouble(), 290, 310);
         Assert.InRange(p.GetProperty("thisWeek").GetProperty("distanceMeters").GetDouble(), 290, 310);
         var group = await GroupAsync(a);
-        Assert.InRange(group.GetProperty("lastWeek").GetProperty("points").GetInt32(), 149, 150);
+        Assert.InRange(group.GetProperty("lastWeek").GetProperty("points").GetInt32(), 49, 50); // too late for land
         Assert.Contains(group.GetProperty("entries").EnumerateArray(), e => e.GetProperty("userId").GetGuid() == a.Id);
     }
 
