@@ -9,6 +9,9 @@ public record LevelInfo(int Number, int Points, int From, int Next);
 
 public record BadgeInfo(string Key, double Value, double Target);
 
+// What other players may see: which badges were earned, never the numbers behind them.
+public record PlayerBadges(Guid UserId, string Username, IReadOnlyList<string> Earned);
+
 public record PersonalBests(double LongestMeters, int LongestSeconds, double? FastestSecondsPerKm);
 
 // Meters has one entry per day, Monday first.

@@ -165,3 +165,25 @@ button.name-button.new { color: var(--primary); }
 .crash p { max-width: 340px; font-size: 17px; line-height: 1.5; color: var(--ink-2); }
 .crash button { width: 100%; max-width: 340px; min-height: 56px; display: flex; align-items: center; justify-content: center; gap: 9px; border-radius: 999px; font-size: 17px; font-weight: 750; }
 .crash small { font-size: 13px; color: var(--muted); }
+
+/* Earned badges on the profile and on a player's map. */
+.badges-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.badges-head small { margin-left: 6px; font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--muted); }
+.badges-head a { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; white-space: nowrap; }
+.profile-badges { padding: 8px 18px 18px; background: var(--card); border-radius: 22px; box-shadow: var(--raise); }
+.profile-badges p { margin: 4px 0; color: var(--ink-2); }
+.medals { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 14px 6px; margin: 8px 0 0; padding: 0; }
+.medals li { display: flex; flex-direction: column; align-items: center; text-align: center; font-size: 13px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
+.medals .badge-icon, .medal-stack .badge-icon { background: var(--green); color: var(--card); box-shadow: var(--glass-tint-rim); }
+.next-badge { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; color: var(--ink-2); }
+.next-badge b { display: block; color: var(--ink); }
+.next-badge progress { grid-column: 1 / -1; width: 100%; height: 8px; border: 0; border-radius: 9px; overflow: hidden; appearance: none; background: var(--card-2); accent-color: var(--green); }
+.next-badge progress::-webkit-progress-bar { background: var(--card-2); }
+.next-badge progress::-webkit-progress-value { background: var(--green); border-radius: 9px; }
+.next-badge progress::-moz-progress-bar { background: var(--green); }
+.badges-failed { display: grid; gap: 10px; }
+.player-actions { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; }
+.map-title .player-badges { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 2px 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--ink); font-size: 14px; font-weight: 650; }
+.medal-stack { display: flex; }
+.medal-stack .badge-icon { width: 28px; height: 28px; margin: 0; }
+.medal-stack .badge-icon + .badge-icon { margin-left: -8px; }

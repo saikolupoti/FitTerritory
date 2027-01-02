@@ -158,6 +158,26 @@ public class ProgressApiTests : IClassFixture<ApiFactory>
     }
 
     [DatabaseFact]
+    public async Task Others_see_which_badges_were_earned_and_nothing_more()
+    {
+        var (a, b) = (await _api.JoinAsync(), await _api.JoinAsync());
+        var url = $"/api/progress/badges/{a.Id}";
+        Assert.Equal(0, (await b.GetAsync(url)).GetProperty("earned").GetArrayLength());
+
+        await WalkAsync(a, 0, new Place(), 400, loop: true);
+        var seen = await b.GetAsync(url);
+        Assert.Equal(["first-walk", "first-base", "first-loop"], seen.GetProperty("earned").EnumerateArray().Select(k => k.GetString()!));
+        Assert.Equal(["userId", "username", "earned"], seen.EnumerateObject().Select(p => p.Name));
+
+        var own = (await ProgressAsync(a)).GetProperty("badges").EnumerateArray()
+            .Where(x => x.GetProperty("value").GetDouble() >= x.GetProperty("target").GetDouble()).Select(x => x.GetProperty("key").GetString()!);
+        Assert.Equal(own, seen.GetProperty("earned").EnumerateArray().Select(k => k.GetString()!));
+
+        Assert.Equal(HttpStatusCode.NotFound, (await b.Http.GetAsync($"/api/progress/badges/{Guid.NewGuid()}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _api.CreateClient().GetAsync(url)).StatusCode);
+    }
+
+    [DatabaseFact]
     public async Task Last_week_is_kept_apart_from_this_week()
     {
         var (a, place) = (await _api.JoinAsync(), new Place());

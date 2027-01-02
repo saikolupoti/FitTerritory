@@ -27,6 +27,17 @@ export const BADGES = {
 };
 export const earned = (badge) => badge.value >= badge.target;
 
+// The badge that is closest to being earned, or undefined when there are none left.
+export function nextBadge(badges) {
+  return badges.filter((badge) => BADGES[badge.key] && !earned(badge))
+    .sort((a, b) => b.value / b.target - a.value / a.target)[0];
+}
+
+export function badgeProgress({ key, value, target }) {
+  const { unit } = BADGES[key];
+  return `${(unit ? Math.floor(value * 10) / 10 : value).toLocaleString()} of ${target}${unit ? ` ${unit}` : ''}`;
+}
+
 // This week against the same moment last week, so a Monday is not compared with a full week.
 export function weekCompare(now, before) {
   const gap = (now - before) / 1000;

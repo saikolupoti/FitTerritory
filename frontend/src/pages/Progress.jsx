@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { formatDuration } from '../activityPresentation';
-import { BADGES, earned, weekCompare } from '../progress';
+import { BADGES, badgeProgress, earned, weekCompare } from '../progress';
 import Icon from '../components/Icon.jsx';
 import { LevelBar, StreakLine } from '../components/ProgressCard.jsx';
 import ShareCard from '../components/ShareCard.jsx';
@@ -96,15 +96,14 @@ function Loaded({ data, isLast, show, onShare }) {
       <h2 id="badges-title" className="section-heading">Badges <small>{count} of {data.badges.length}</small></h2>
       <ul className="badges">
         {data.badges.filter((badge) => BADGES[badge.key]).map((badge) => {
-          const { title, hint, icon, unit } = BADGES[badge.key];
+          const { title, hint, icon } = BADGES[badge.key];
           const done = earned(badge);
-          const value = unit ? Math.floor(badge.value * 10) / 10 : badge.value;
           return <li key={badge.key} className={done ? 'done' : ''}>
             <span className="badge-icon"><Icon name={icon} size={26} /></span>
             <strong>{title}</strong>
             <span>{hint}</span>
             {done ? <span className="badge-state"><Icon name="check" size={14} /> Earned</span>
-              : <span className="badge-state">{value.toLocaleString()} of {badge.target}{unit ? ` ${unit}` : ''}</span>}
+              : <span className="badge-state">{badgeProgress(badge)}</span>}
           </li>;
         })}
       </ul>

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BADGES, daysLeft, newlyEarned, ordinal, streakText, weekCompare } from './progress.js';
+import { BADGES, badgeProgress, daysLeft, newlyEarned, nextBadge, ordinal, streakText, weekCompare } from './progress.js';
 
 test('streak words match each state', () => {
   assert.match(streakText({ count: 4, state: 'due', nextRestDay: null }).title, /keep your 4\u2011day streak/);
@@ -32,4 +32,13 @@ test('only new badges are announced', () => {
   assert.equal(newlyEarned(progress, { distanceMeters: 900 }, null).longest, false);
   assert.deepEqual(newlyEarned({ ...progress, totalActivities: 1 }, { distanceMeters: 1200 }, null).badges, ['first-walk', 'first-base']);
   assert.ok(Object.values(BADGES).every((b) => b.title && b.hint && b.icon));
+});
+
+test('the next badge is the closest one that is not earned yet', () => {
+  const badges = [{ key: 'first-walk', value: 3, target: 1 }, { key: 'total-25', value: 18.27, target: 25 },
+    { key: 'streak-7', value: 2, target: 7 }, { key: 'unknown', value: 9, target: 10 }];
+  assert.equal(nextBadge(badges).key, 'total-25');
+  assert.equal(badgeProgress(badges[1]), '18.2 of 25 km');
+  assert.equal(badgeProgress(badges[2]), '2 of 7');
+  assert.equal(nextBadge(badges.slice(0, 1)), undefined);
 });

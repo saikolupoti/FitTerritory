@@ -6,6 +6,7 @@ import { forgetDevice } from '../push';
 import { useTheme } from '../theme.jsx';
 import Icon from '../components/Icon.jsx';
 import Modal from '../components/Modal.jsx';
+import { ProfileBadges } from '../components/Badges.jsx';
 import DeleteAccount from '../components/DeleteAccount.jsx';
 import Guide from '../components/Guide.jsx';
 import { SkeletonBlock } from '../components/Skeleton.jsx';
@@ -213,7 +214,8 @@ export default function Profile() {
         <div><strong>{(prof.streakCount ?? 0).toLocaleString()}</strong><span>day streak</span></div>
         <Link to="/leaderboard"><Icon name="trophy" size={26} /><span>Leaderboard</span></Link>
       </section>}
-      <Link className="button-link clear" to="/progress"><Icon name="activity" /> Badges, bests and your week</Link>
+      <ProfileBadges userId={user?.userId} />
+      <Link className="button-link clear" to="/progress"><Icon name="activity" /> Your bests and your week</Link>
       <Link className="button-link clear" to="/settings"><Icon name="bell" /> Notifications and sound</Link>
 
       <section aria-labelledby="account-heading">

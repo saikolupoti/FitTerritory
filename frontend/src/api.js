@@ -100,6 +100,7 @@ export const api = {
 
   // ---- Progress ----
   progress: () => request(`/progress?utcOffsetMinutes=${utcOffsetMinutes()}`),
+  playerBadges: (userId) => request(`/progress/badges/${encodeURIComponent(userId)}`),
   weeklyGroup: () => request(`/progress/weekly-group?utcOffsetMinutes=${utcOffsetMinutes()}`),
 
   // ---- Friends ----

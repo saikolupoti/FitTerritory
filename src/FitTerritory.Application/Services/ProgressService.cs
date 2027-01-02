@@ -25,21 +25,8 @@ public class ProgressService : IProgressService
         var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId)
                    ?? throw new AppException("User not found.");
 
-        var mine = _db.Activities.AsNoTracking()
-            .Where(a => a.UserId == userId && a.Status == ActivityStatus.Completed);
-        var all = await mine.GroupBy(a => 1).Select(g => new
-        {
-            Count = g.Count(),
-            Meters = g.Sum(a => a.DistanceMeters),
-            Longest = g.Max(a => a.DistanceMeters),
-            Seconds = g.Max(a => a.DurationSeconds),
-            Pace = g.Min(a => a.DistanceMeters >= PaceMinMeters && a.DurationSeconds > 0
-                ? (double?)(a.DurationSeconds / a.DistanceMeters * 1000) : null),
-            Loops = g.Count(a => a.IsClosedRoute),
-            // The receipt is never rewritten; bases and their history can disappear.
-            Bases = g.Count(a => DbJson.Contains(a.CompletionReceiptJson!, "{\"Territory\":{}}")),
-            Captures = g.Count(a => DbJson.Contains(a.CompletionReceiptJson!, "{\"Territory\":{\"Action\":\"Captured\"}}"))
-        }).FirstOrDefaultAsync();
+        var mine = CompletedBy(userId);
+        var all = await TotalsAsync(mine);
 
         var now = DateTime.UtcNow;
         var today = LocalDay.Of(now, utcOffsetMinutes);
@@ -67,29 +54,71 @@ public class ProgressService : IProgressService
         }
 
         var streak = Levels.StreakOf(user, today);
-        double km = (all?.Meters ?? 0) / 1000, longestKm = (all?.Longest ?? 0) / 1000;
-        var badges = new BadgeInfo[]
+        return new ProgressResponse(
+            Levels.Of(user.TotalPoints), streak,
+            new PersonalBests(all?.Longest ?? 0, all?.Seconds ?? 0, all?.Pace),
+            Week(thisWeek), Week(lastWeek),
+            recent.Where(a => a.End <= now.AddDays(-7)).Sum(a => a.DistanceMeters),
+            all?.Count ?? 0, BadgesOf(all, streak.Best));
+    }
+
+    public async Task<PlayerBadges?> GetBadgesAsync(Guid userId)
+    {
+        var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+        if (user == null) return null;
+        var all = await TotalsAsync(CompletedBy(userId));
+        return new PlayerBadges(user.Id, user.Username, BadgesOf(all, Math.Max(user.BestStreak, user.StreakCount))
+            .Where(b => b.Value >= b.Target).Select(b => b.Key).ToList());
+    }
+
+    private sealed class Totals
+    {
+        public int Count { get; init; }
+        public double Meters { get; init; }
+        public double Longest { get; init; }
+        public int Seconds { get; init; }
+        public double? Pace { get; init; }
+        public int Loops { get; init; }
+        public int Bases { get; init; }
+        public int Captures { get; init; }
+    }
+
+    private IQueryable<Activity> CompletedBy(Guid userId) => _db.Activities.AsNoTracking()
+        .Where(a => a.UserId == userId && a.Status == ActivityStatus.Completed);
+
+    private static Task<Totals?> TotalsAsync(IQueryable<Activity> mine) =>
+        mine.GroupBy(a => 1).Select(g => new Totals
         {
+            Count = g.Count(),
+            Meters = g.Sum(a => a.DistanceMeters),
+            Longest = g.Max(a => a.DistanceMeters),
+            Seconds = g.Max(a => a.DurationSeconds),
+            Pace = g.Min(a => a.DistanceMeters >= PaceMinMeters && a.DurationSeconds > 0
+                ? (double?)(a.DurationSeconds / a.DistanceMeters * 1000) : null),
+            Loops = g.Count(a => a.IsClosedRoute),
+            // The receipt is never rewritten; bases and their history can disappear.
+            Bases = g.Count(a => DbJson.Contains(a.CompletionReceiptJson!, "{\"Territory\":{}}")),
+            Captures = g.Count(a => DbJson.Contains(a.CompletionReceiptJson!, "{\"Territory\":{\"Action\":\"Captured\"}}"))
+        }).FirstOrDefaultAsync();
+
+    private static BadgeInfo[] BadgesOf(Totals? all, int bestStreak)
+    {
+        double km = (all?.Meters ?? 0) / 1000, longestKm = (all?.Longest ?? 0) / 1000;
+        return
+        [
             new("first-walk", all?.Count ?? 0, 1),
             new("first-base", all?.Bases ?? 0, 1),
             new("first-loop", all?.Loops ?? 0, 1),
             new("first-capture", all?.Captures ?? 0, 1),
             new("long-5", longestKm, 5),
             new("long-10", longestKm, 10),
-            new("streak-7", streak.Best, 7),
-            new("streak-30", streak.Best, 30),
+            new("streak-7", bestStreak, 7),
+            new("streak-30", bestStreak, 30),
             new("total-25", km, 25),
             new("total-100", km, 100),
             new("total-500", km, 500),
             new("captures-10", all?.Captures ?? 0, 10)
-        };
-
-        return new ProgressResponse(
-            Levels.Of(user.TotalPoints), streak,
-            new PersonalBests(all?.Longest ?? 0, all?.Seconds ?? 0, all?.Pace),
-            Week(thisWeek), Week(lastWeek),
-            recent.Where(a => a.End <= now.AddDays(-7)).Sum(a => a.DistanceMeters),
-            all?.Count ?? 0, badges);
+        ];
     }
 
     public async Task RecordAsync(User user, int points, DateOnly day)

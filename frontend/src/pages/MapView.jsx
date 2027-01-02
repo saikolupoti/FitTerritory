@@ -5,6 +5,7 @@ import { api } from '../api';
 import { useAuth } from '../auth.jsx';
 import { loadFriends, useFriends } from '../friends';
 import { useTheme } from '../theme.jsx';
+import { PlayerBadges } from '../components/Badges.jsx';
 import Icon from '../components/Icon.jsx';
 import useMapSheet from '../components/useMapSheet.js';
 import { basemapStyle, mapSource, restartable, applyBasemap, DEFAULT_CENTER, addTerritoryLayers, attachTerritoryPopup, playerFrame, setMe, frameMe } from '../mapConfig';
@@ -260,9 +261,10 @@ export default function MapView() {
             {!playerId && friends.friends.size > 0 && <span><i className="sw friend" /> Friends</span>}
             {!isMe && <span><i className={`sw ${friends.friends.has(playerId) ? 'friend' : 'rival'}`} /> {player ? player.username : 'Rivals'}</span>}
           </div>
-          {player && !isMe && (friends.friends.has(playerId) ? <span className="friend-state"><Icon name="check" size={16} /> Friends</span>
+          {player && !isMe && <div className="player-actions">{(friends.friends.has(playerId) ? <span className="friend-state"><Icon name="check" size={16} /> Friends</span>
             : friends.sent.has(playerId) ? <span className="friend-state"><Icon name="clock" size={16} /> Request sent</span>
               : <button type="button" className="add-friend" onClick={addFriend} disabled={adding}><Icon name="plus" size={18} /> {friends.incoming.has(playerId) ? 'Accept friend' : 'Add friend'}</button>)}
+            <PlayerBadges userId={playerId} name={player.username} /></div>}
           {playerId && <Link to="/map">Show bases around me</Link>}
         </div>
         <button className="icon-button end" onClick={() => load()} disabled={!ready || loading} aria-label="Refresh bases"><Icon name="refresh" /></button>
